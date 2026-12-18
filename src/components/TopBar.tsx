@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Theme } from '../hooks/useTheme'
-import type { GraphMode, GraphNode, LayoutMode } from '../types'
+import type { GraphNode, LayoutMode } from '../types'
 import { Icon } from './Icon'
 import { Logo } from './Logo'
 
@@ -12,8 +12,6 @@ interface TopBarProps {
   onPick: (node: GraphNode) => void
   layout: LayoutMode
   onLayoutChange: (layout: LayoutMode) => void
-  mode: GraphMode
-  onModeChange: (mode: GraphMode) => void
   theme: Theme
   onToggleTheme: () => void
   loading: boolean
@@ -26,7 +24,7 @@ interface TopBarProps {
 const MAX_RESULTS = 8
 
 const LAYOUT_LABELS: Record<LayoutMode, string> = {
-  network: 'Network',
+  network: 'Strands',
   topics: 'Topics',
   timeline: 'Timeline',
 }
@@ -39,8 +37,6 @@ export function TopBar({
   onPick,
   layout,
   onLayoutChange,
-  mode,
-  onModeChange,
   theme,
   onToggleTheme,
   loading,
@@ -75,21 +71,9 @@ export function TopBar({
 
   return (
     <header className="topbar">
-      <div className="brand glass">
-        <button
-          type="button"
-          className={`icon-btn${panelOpen ? ' is-active' : ''}`}
-          onClick={onTogglePanel}
-          aria-label={panelOpen ? 'Hide filters' : 'Show filters'}
-          title={panelOpen ? 'Hide filters' : 'Show filters'}
-        >
-          <Icon name="sliders" />
-        </button>
+      <div className="brand">
         <Logo className="brand-mark" />
-        <div className="brand-text">
-          <span className="brand-name">Mentis</span>
-          <span className="brand-sub">Thought graph</span>
-        </div>
+        <span className="brand-name">MentisDB</span>
       </div>
 
       <div className={`search glass${focused ? ' is-focused' : ''}`}>
@@ -98,7 +82,7 @@ export function TopBar({
           ref={inputRef}
           type="search"
           value={search}
-          placeholder="Search memories, tags, #index…"
+          placeholder="Search thoughts"
           aria-label="Search memories"
           onChange={(e) => onSearchChange(e.target.value)}
           onFocus={() => setFocused(true)}
@@ -150,38 +134,25 @@ export function TopBar({
         )}
       </div>
 
+      <nav className="views glass" role="radiogroup" aria-label="Organise by">
+        {(['network', 'topics', 'timeline'] as const).map((l) => (
+          <button
+            key={l}
+            type="button"
+            role="radio"
+            aria-checked={layout === l}
+            className={layout === l ? 'is-active' : undefined}
+            onClick={() => onLayoutChange(l)}
+          >
+            {LAYOUT_LABELS[l]}
+          </button>
+        ))}
+      </nav>
       <div className="actions glass">
-        <div className="segmented compact" role="radiogroup" aria-label="Organise by">
-          {(['network', 'topics', 'timeline'] as const).map((l) => (
-            <button
-              key={l}
-              type="button"
-              role="radio"
-              aria-checked={layout === l}
-              className={layout === l ? 'is-active' : undefined}
-              onClick={() => onLayoutChange(l)}
-            >
-              {LAYOUT_LABELS[l]}
-            </button>
-          ))}
-        </div>
-        <div className="segmented compact" role="radiogroup" aria-label="Graph mode">
-          {(['2d', '3d'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={mode === m}
-              className={mode === m ? 'is-active' : undefined}
-              onClick={() => onModeChange(m)}
-            >
-              {m.toUpperCase()}
-            </button>
-          ))}
-        </div>
-        <button type="button" className="icon-btn" onClick={onResetLayout} title="Re-run layout" aria-label="Re-run layout">
-          <Icon name="layout" />
+        <button type="button" className="text-btn" onClick={onTogglePanel} aria-expanded={panelOpen}>
+          <Icon name="sliders" /> Chains & filters
         </button>
+        <button type="button" className="text-btn" onClick={onResetLayout}>Replay</button>
         <button
           type="button"
           className={`icon-btn${loading ? ' is-spinning' : ''}`}

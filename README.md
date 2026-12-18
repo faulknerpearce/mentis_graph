@@ -6,11 +6,11 @@ Interactive force-directed viewer for [MentisDB](https://github.com/faulknerpear
 
 ## What it does
 
-Mentis Graph connects to a local MentisDB daemon over REST and renders every loaded thought as a node in a 2D or 3D force graph. Nodes are coloured by thought type and sized by how connected and important they are.
+Mentis Graph connects to a local MentisDB daemon over REST and renders every loaded thought as a node in a 2D force graph. Nodes are coloured by thought type and sized by how connected and important they are.
 
 ### Three views
 
-- **Network** (default): one force-directed graph of every thought. Append-order strands, references and relations pull thoughts together, so chains form long threads that knot where they reference each other. Session links are off by default in this view.
+- **Strands** (default): one force-directed graph of every thought. Append-order strands, references and relations pull thoughts together, so chains form long threads that knot where they reference each other. Session links are off by default in this view.
 - **Topics**: tags and concepts are cleaned into topics (dates, `verified:*` stamps and generic labels such as `checkpoint` are dropped, and `aseryx-` prefixes are merged). Each thought hangs from its most specific topic, and colouring by chain shows which subjects cross repos.
 - **Timeline**: time runs left to right with one horizontal lane per chain, largest on top. Each day's thoughts form a vertical stack in the order they were written; very busy days wrap into a second column. Reference links are off by default here.
 
@@ -20,8 +20,8 @@ Mentis Graph connects to a local MentisDB daemon over REST and renders every loa
 |------------|---------|
 | **Lineage** | `Supersedes`, `Corrects`, `Invalidates`, `Contradicts`: how memory evolved |
 | **Reasoning** | `DerivedFrom`, `Supports`, `CausedBy`, `Summarizes`, …: typed links between ideas |
-| **References** | Back-references, plus `#N` mentions written in a thought's text, drawn dashed. Each pair is drawn once |
-| **Sessions** | Thoughts by the same agent on the same chain written within 45 minutes of each other, drawn dotted |
+| **References** | Back-references and `#N` mentions in a thought's text. Each pair is drawn once |
+| **Sessions** | Thoughts by the same agent on the same chain written within 45 minutes of each other |
 | **Sequence** | Append order within a chain, bridged over hidden thoughts so strands stay continuous |
 
 In the topic map, references are drawn but do not pull on the layout: there are thousands of them, and they would collapse every topic cluster into one hairball.
@@ -42,8 +42,8 @@ Turn on **Show retired memories** to see the full history.
 - **Time slider**: scrub or replay how the network grew
 - **Search** (⌘K): highlights matches; Enter jumps to a result
 - **Inspector**: markdown content, importance and confidence, earlier versions, and connections grouped by relation (for example "Superseded by"). Clicking a topic lists its memories and the chains it spans
-- **Labels** (`#index · type`) appear once you zoom in, and always on the selected thought
-- **2D + 3D modes**, light and dark themes, safe markdown rendering
+- **Labels** (`#index · type`) appear at deep zoom (8× and above)
+- Light and dark themes, safe markdown rendering
 
 ## Prerequisites
 
@@ -73,11 +73,11 @@ Vite proxies `/api/*` → `http://127.0.0.1:9472/*` so the browser avoids CORS. 
 
 ## Usage
 
-- **View** (top right): switch between **Network**, **Topics** and **Timeline**, and between 2D and 3D.
-- **Filters** (left): color mode, memory state, connection types, chains and type families. Hover a row and click **only** to isolate it.
+- **View** (top centre): switch between **Strands**, **Topics** and **Timeline**.
+- **Chains & filters** (right): color mode, memory state, connection types, chains and type families. Hover a row and click **only** to isolate it.
 - **Click a node** to open the inspector and light up its neighbourhood. Click a topic to see its memories. Esc closes either.
 - **Zoom in** to read labels: topic names appear first, then each thought's index and type.
-- **Time slider** (bottom): drag to show memory as it stood on a date, or press play.
+- **History** (bottom): drag to show memory as it stood on a date, or press play.
 
 First load with many chains can take a moment while thoughts are traversed from MentisDB.
 
@@ -94,6 +94,6 @@ First load with many chains can take a moment while thoughts are traversed from 
 ## Stack
 
 - **App:** Vite + React 19 + TypeScript
-- **Graph:** [`react-force-graph-2d`](https://github.com/vasturiano/react-force-graph) / [`react-force-graph-3d`](https://github.com/vasturiano/react-force-graph) + `d3-force-3d`
+- **Graph:** [`react-force-graph-2d`](https://github.com/vasturiano/react-force-graph) + `d3-force-3d`
 - **Content:** `react-markdown` + `remark-gfm`
 - **Data:** MentisDB REST (`/v1/chains`, `/v1/thoughts/traverse`)

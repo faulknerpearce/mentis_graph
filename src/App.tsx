@@ -6,6 +6,7 @@ import { buildTopicIndex, withTopics } from './graph/topics'
 import { FilterPanel } from './components/FilterPanel'
 import { Inspector } from './components/Inspector'
 import { ThoughtGraph, type FocusRequest } from './components/ThoughtGraph'
+import { TypeLegend } from './components/TypeLegend'
 import { Timeline } from './components/Timeline'
 import { TopicPanel } from './components/TopicPanel'
 import { TopBar } from './components/TopBar'
@@ -21,7 +22,6 @@ import {
 import type {
   ColorMode,
   EdgeToggles,
-  GraphMode,
   LayoutMode,
   MapNode,
   RelationCategory,
@@ -68,8 +68,8 @@ export default function App() {
   const [showRetired, setShowRetired] = useState(false)
   const [until, setUntil] = useState<number | null>(null)
   const [colorMode, setColorMode] = useState<ColorMode>(LAYOUT_DEFAULTS.network.color)
-  const [graphMode, setGraphMode] = useState<GraphMode>('2d')
-  const [panelOpen, setPanelOpen] = useState(true)
+  const [panelOpen, setPanelOpen] = useState(() => window.innerWidth > 900)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [focus, setFocus] = useState<FocusRequest | null>(null)
   const [layoutResetKey, setLayoutResetKey] = useState(0)
@@ -286,6 +286,7 @@ export default function App() {
 
   const changeLayout = (next: LayoutMode) => {
     if (next === layout) return
+    if (layout === 'timeline' && until != null) setHistoryOpen(true)
     setLayout(next)
     setEdges((prev) => ({
       ...prev,
@@ -323,11 +324,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  const inspecting = Boolean(selectedNode || selectedTopic)
+  const activeChains = chainOptions.filter((option) => !chains || chains.has(option.value))
+  const title = activeChains.length === 1
+    ? activeChains[0].label
+    : chains ? activeChains.length + ' chains' : 'All chains'
   const initialLoad = loading && thoughts.length === 0
 
   return (
     <div
-      className={`app-shell${panelOpen ? ' panel-open' : ''}${selectedNode || selectedTopic ? ' inspector-open' : ''}`}
+      className={`app-shell${panelOpen ? ' panel-open' : ''}${inspecting ? ' inspector-open' : ''}`}
     >
       <div className="stage">
         <ThoughtGraph
@@ -337,7 +343,6 @@ export default function App() {
           selectedId={selectedId}
           highlight={highlight}
           theme={theme}
-          mode={graphMode}
           resetKey={layoutResetKey}
           focus={focus}
           onSelect={(node: MapNode | null) => setSelectedId(node?.id ?? null)}
@@ -352,18 +357,19 @@ export default function App() {
         onPick={(node) => focusOn(node.id)}
         layout={layout}
         onLayoutChange={changeLayout}
-        mode={graphMode}
-        onModeChange={setGraphMode}
         theme={theme}
         onToggleTheme={toggleTheme}
         loading={loading}
         onReload={() => void loadThoughts(chainKeys)}
         onResetLayout={() => setLayoutResetKey((key) => key + 1)}
-        panelOpen={panelOpen}
-        onTogglePanel={() => setPanelOpen((open) => !open)}
+        panelOpen={panelOpen && !inspecting}
+        onTogglePanel={() => {
+          setSelectedId(null)
+          setPanelOpen(inspecting || !panelOpen)
+        }}
       />
 
-      {panelOpen && (
+      {panelOpen && !inspecting && (
         <FilterPanel
           colorMode={colorMode}
           onColorModeChange={setColorMode}
@@ -379,7 +385,11 @@ export default function App() {
           contestedCount={statusCounts.contested}
           chainOptions={chainOptions}
           chains={chains}
-          onChainsChange={setChains}
+          onChainsChange={(next) => {
+            setChains(next)
+            setSelectedId(null)
+            setLayoutResetKey((key) => key + 1)
+          }}
           typeOptions={typeOptions}
           types={types}
           onTypesChange={setTypes}
@@ -411,20 +421,35 @@ export default function App() {
         />
       )}
 
-      <footer className="bottombar">
-        <div className="stats glass">
-          <strong>{visibleGraph.nodes.length.toLocaleString()}</strong> memories
-          <span className="sep" />
-          <strong>{visibleGraph.links.length.toLocaleString()}</strong> links
+      <div className="network-summary">
+        <span className="eyebrow">Mentis Graph / {activeChains.length} {activeChains.length === 1 ? 'chain' : 'chains'}</span>
+        <h1 title={title}>{title}</h1>
+        <div className="stats">
+          {visibleGraph.nodes.length.toLocaleString()} thoughts · {visibleGraph.links.length.toLocaleString()} links
           {layout === 'topics' && (
-            <>
-              <span className="sep" />
-              <strong>{(coloredGraph.nodes.length - visibleGraph.nodes.length).toLocaleString()}</strong> topics
-            </>
+            <> · {(coloredGraph.nodes.length - visibleGraph.nodes.length).toLocaleString()} topics</>
           )}
           {progress && !initialLoad && <span className="stats-progress">{progress}</span>}
         </div>
-        <Timeline times={times} until={until} onChange={setUntil} />
+      </div>
+      <footer className="bottombar">
+        {colorMode === 'type' && !historyOpen && layout !== 'timeline' && (
+          <TypeLegend options={typeOptions} theme={theme} types={types} onChange={setTypes} />
+        )}
+        {(historyOpen || layout === 'timeline') && <Timeline times={times} until={until} onChange={setUntil} />}
+        {layout !== 'timeline' && (
+          <button
+            className="history-toggle glass"
+            type="button"
+            aria-expanded={historyOpen}
+            onClick={() => {
+              setHistoryOpen(!historyOpen)
+              setUntil(null)
+            }}
+          >
+            {historyOpen ? 'Close' : 'History'}
+          </button>
+        )}
       </footer>
 
       {error && (
