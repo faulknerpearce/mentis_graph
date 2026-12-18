@@ -71,6 +71,29 @@ export function FilterPanel(props: FilterPanelProps) {
   return (
     <aside className="filter-panel glass" aria-label="Filters">
       <section className="panel-section">
+        <div className="section-label">
+          Chains
+          {chains && (
+            <button type="button" className="text-btn" onClick={() => onChainsChange(null)}>
+              Show all
+            </button>
+          )}
+        </div>
+        <ul className="facet-list chain-list">
+          {chainOptions.map((option) => (
+            <FacetRow
+              key={option.value}
+              option={option}
+              active={!chains || chains.has(option.value)}
+              color={colorMode === 'chain' ? option.color : undefined}
+              onToggle={() => onChainsChange(toggleFacet(chains, [option.value], allChains))}
+              onOnly={() => onChainsChange(new Set([option.value]))}
+            />
+          ))}
+        </ul>
+      </section>
+
+      <section className="panel-section">
         <div className="section-label">Color by</div>
         <div className="segmented" role="radiogroup" aria-label="Color nodes by">
           {COLOR_MODES.map((mode) => (
@@ -123,10 +146,7 @@ export function FilterPanel(props: FilterPanelProps) {
           <label key={category.id} className="switch-row">
             <span className="edge-label">
               <i className="edge-sample" style={{ '--edge': edgeColor(category.id) } as CSSProperties} />
-              <span>
-                {category.label}
-                <small>{category.hint}</small>
-              </span>
+              <span title={category.hint}>{category.label}</span>
             </span>
             <span className="row-end">
               <span className="count">{edgeCounts[category.id]}</span>
@@ -139,29 +159,6 @@ export function FilterPanel(props: FilterPanelProps) {
             </span>
           </label>
         ))}
-      </section>
-
-      <section className="panel-section">
-        <div className="section-label">
-          Chains
-          {chains && (
-            <button type="button" className="text-btn" onClick={() => onChainsChange(null)}>
-              Show all
-            </button>
-          )}
-        </div>
-        <ul className="facet-list">
-          {chainOptions.map((option) => (
-            <FacetRow
-              key={option.value}
-              option={option}
-              active={!chains || chains.has(option.value)}
-              color={colorMode === 'chain' ? option.color : undefined}
-              onToggle={() => onChainsChange(toggleFacet(chains, [option.value], allChains))}
-              onOnly={() => onChainsChange(new Set([option.value]))}
-            />
-          ))}
-        </ul>
       </section>
 
       <section className="panel-section">

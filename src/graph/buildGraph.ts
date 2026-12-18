@@ -41,11 +41,9 @@ function chainScoped(chainKey: string, value: string | number): string {
   return `${chainKey}::${value}`
 }
 
-export function nodeSize(degree: number, importance: number | null | undefined, versions = 0): number {
-  return Math.max(
-    3.2,
-    Math.min(14, 3.2 + degree * 0.7 + (importance ?? 0.3) * 3 + Math.sqrt(versions) * 0.6),
-  )
+/** Mentis-Colours.html node radius from link count and importance. */
+export function nodeSize(degree: number, importance: number | null | undefined): number {
+  return 0.85 + (importance ?? 0.3) * 0.95 + Math.sqrt(Math.max(0, degree - 2)) * 0.63
 }
 
 function serverStatus(thought: Thought): ThoughtStatus | undefined {
@@ -312,11 +310,7 @@ export function filterGraph(data: GraphData, filters: GraphFilters): GraphData {
   }
   const sized = nodes.map((node) => ({
     ...node,
-    size: nodeSize(
-      degree.get(node.id) ?? 0,
-      node.thought.importance,
-      filters.showRetired ? 0 : node.versions.length,
-    ),
+    size: nodeSize(degree.get(node.id) ?? 0, node.thought.importance),
   }))
 
   return { nodes: sized, links }
