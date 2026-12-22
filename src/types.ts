@@ -119,6 +119,7 @@ export interface GraphNode {
   family: string
   chainKey: string
   agent: string
+  /** Position in its chain. The force layout overwrites this on drawn copies. */
   index: number
   time: number
   status: ThoughtStatus

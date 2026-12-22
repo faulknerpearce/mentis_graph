@@ -206,7 +206,7 @@ export function ThoughtGraph({
     nodesRef.current = nodes
     // Thoughts are born oldest first across every chain, as the HTML's ids are
     // chronological, so chains grow together rather than one after another.
-    const byAge = [...nodes].sort((a, b) => a.time - b.time || a.index - b.index)
+    const byAge = [...nodes].sort((a, b) => a.time - b.time || a.thought.index - b.thought.index)
     rankRef.current = new Map(
       byAge.map((n, i) => [n.id, { rank: i / byAge.length, seed: i }]),
     )
@@ -494,7 +494,7 @@ export function ThoughtGraph({
         ctx.textAlign = 'center'
         ctx.textBaseline = 'top'
         ctx.fillStyle = dimmed ? withAlpha(palette.label, palette.dimOpacity) : palette.label
-        ctx.fillText(`#${n.index} · ${n.thoughtType}`, x, y + radius + 1.5)
+        ctx.fillText(`#${n.thought.index} · ${n.thoughtType}`, x, y + radius + 1.5)
       }
     },
     [selectedId, hoveredId, activeId, hoverNeighbors, isDimmed, highlight, palette, font, layout, placeInto],
@@ -757,7 +757,7 @@ export function ThoughtGraph({
           x={hover.x}
           y={hover.y}
           maxWidth={size.width}
-          text={`${hover.node.thoughtType} #${hover.node.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
+          text={`${hover.node.thoughtType} #${hover.node.thought.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
         />
       )}
 
