@@ -287,25 +287,23 @@ export function buildStage(t: number, count: number): { from: number; mix: numbe
 }
 
 /**
- * Where thought `i` is at build time `t`, written into `out`; false while it
- * is unborn. It flies out from the centre while the layout settles under it,
- * on a curve through the pictures so it never changes course abruptly.
+ * Where the settling layout has thought `i` at build time `t`, pulled towards
+ * the centre by `flight`, on a curve through the pictures so it never changes
+ * course abruptly. Without pictures it flies straight to `rest`.
  */
-export function buildPosition(
+function alongSnapshots(
   snapshots: Float32Array[] | null,
   i: number,
   rest: Point,
   t: number,
-  rank: number,
+  flight: number,
   out: Point,
-): boolean {
-  const flight = arrival(t, rank)
-  if (flight === 0) return false
+): void {
   if (!snapshots) {
     out.x = rest.x * flight
     out.y = rest.y * flight
     out.z = rest.z * flight
-    return true
+    return
   }
   const { from, mix } = buildStage(t, snapshots.length)
   const last = snapshots.length - 1
@@ -323,5 +321,72 @@ export function buildPosition(
   out.x = along(3 * i)
   out.y = along(3 * i + 1)
   out.z = along(3 * i + 2)
+}
+
+/**
+ * Where thought `i` is at build time `t`, written into `out`; false while it
+ * is unborn. It flies out from the centre while the layout settles under it.
+ */
+export function buildPosition(
+  snapshots: Float32Array[] | null,
+  i: number,
+  rest: Point,
+  t: number,
+  rank: number,
+  out: Point,
+): boolean {
+  const flight = arrival(t, rank)
+  if (flight === 0) return false
+  alongSnapshots(snapshots, i, rest, t, flight, out)
   return true
+}
+
+/** Length of the flat view's build. */
+export const SCATTER_MS = 5550
+/** Share of its flight a thought must have flown before its links are drawn. */
+export const SCATTER_LINKED = 0.79
+
+/** A fixed pseudo-random share for thought `i`. */
+function shareOf(i: number, salt: number): number {
+  const value = Math.sin((i + 1) * salt) * 43758.5453
+  return value - Math.floor(value)
+}
+
+/**
+ * The flat view's build: like `buildPosition`, but each thought sets off and
+ * travels on its own timing, half by age and half by chance. Returns how far
+ * through its flight it is, 0 while unborn.
+ */
+export function scatterPosition(
+  snapshots: Float32Array[] | null,
+  i: number,
+  rest: Point,
+  t: number,
+  rank: number,
+  out: Point,
+): number {
+  if (t >= 1) {
+    out.x = rest.x
+    out.y = rest.y
+    out.z = rest.z
+    return 1
+  }
+  const own = shareOf(i, 12.9898) * 0.52
+  const delay = (rank * 0.3 + own) / 2
+  const span = (1 / 1.7 + 0.34 + shareOf(i, 78.233) * 0.14) / 2
+  const progress = Math.max(0, Math.min(1, (t - delay) / span))
+  if (progress === 0) return 0
+  const flight = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2
+  const local = Math.max(0, (t - own / 2) / (1 - own / 2))
+  alongSnapshots(snapshots, i, rest, local, flight, out)
+  return progress
+}
+
+/**
+ * How strongly links show at build time `t`: chains join on the way out, and
+ * cross-links fade in at the end.
+ */
+export function scatterInk(t: number): { chains: number; cross: number } {
+  const fade = (from: number, length: number) => Math.max(0, Math.min(1, (t - from) / length))
+  return { chains: fade(0.2, 0.5), cross: fade(0.68, 0.32) }
 }

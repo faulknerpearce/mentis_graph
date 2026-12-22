@@ -37,7 +37,7 @@ Turn on **Show retired memories** to see the full history.
 ## Features
 
 - **Color by** thought type, chain or agent, with a distinct colour per type in light and dark themes
-- **Motion**: thoughts fly out from the centre oldest first while the strands unfurl (**Replay** plays it again). In Strands and Timeline, drag a thought to stretch it and let it snap back (in Strands its links light up and bend with the pull)
+- **Motion**: thoughts fly out from the centre while the strands unfurl (**Replay** plays it again). In Strands each sets off on its own timing, and links join as thoughts arrive. In Strands and Timeline, drag a thought to stretch it and let it snap back (in Strands its links light up and bend with the pull)
 - **Time slider**: scrub or replay how the network grew
 - **Search** (⌘K): highlights matches; Enter jumps to a result
 - **Inspector**: markdown content, importance and confidence, earlier versions, and connections grouped by relation (for example "Superseded by").
