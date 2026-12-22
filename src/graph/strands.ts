@@ -23,31 +23,28 @@ export type Dimensions = 2 | 3
 
 /**
  * Forces per layout. The flat one is a wide oval: the pull down is stronger
- * than the pull sideways, and references are weak so thoughts spread evenly
- * instead of gathering in the middle. The 3D ball is pulled the same on every
- * axis.
+ * than the pull sideways, and references draw related thoughts into clusters.
+ * The 3D ball is pulled the same on every axis.
  */
 const FORCES = {
-  2: { pullX: 0.0012, pullY: 0.0065, charge: -65, range: 800, distance: 24, crossLink: 0.03 },
+  2: { pullX: 0.0015, pullY: 0.008, charge: -52, range: 600, distance: 22, crossLink: 0.09 },
   3: { pullX: 0.0056, pullY: 0.0056, charge: -106, range: 884, distance: 37, crossLink: 0.12 },
 } as const
 
-/** Length of the build animation, as in Mentis-Colours.html. */
-export const BUILD_MS = 3900
+/** Length of the build animation. */
+export const BUILD_MS = 4600
 /**
- * How far thoughts move on each leg between pictures, as a share of the
- * layout's mean radius, measured from Mentis-Colours.html's stored frames.
+ * How far thoughts drift while the build plays, as a share of the layout's
+ * mean radius: the sum of the legs between Mentis-Colours.html's stored frames.
  */
-const LEG_MOTION = [0.154, 0.1284, 0.0782, 0.0528, 0.0334, 0.0166, 0.0098, 0.0034]
-/** Pictures of the settling layout kept for the build, first to settled. */
-const SNAPSHOTS = LEG_MOTION.length + 1
-/** Snapshot stages per unit of build time, as in the HTML. */
-const STAGE_RATE = 9.6
+const DRIFT = 0.58
+/** Pictures of the settling layout kept for the build, evenly spaced in drift. */
+const SNAPSHOTS = 16
 
 /** Share of the build over which thoughts are born, in data order. */
-const BIRTH_SPREAD = 0.26
+const BIRTH_SPREAD = 0.3
 /** Build progress a thought needs to arrive once born. */
-const ARRIVAL_RATE = 2.2
+const ARRIVAL_RATE = 1.7
 
 /** Cooling to rest from a full and from a warm start. */
 const COLD = { alpha: 1, decay: 0.023 }
@@ -209,24 +206,29 @@ function meanMove(a: Float32Array, b: Float32Array): number {
 }
 
 /**
- * Walk back from the settled picture, ending each leg once thoughts have
- * moved LEG_MOTION of the mean radius, so the build drifts like the HTML's.
+ * Pictures from the end of the history, spaced so that thoughts move the same
+ * distance on average between each pair: the build then sets the pace alone.
  */
 function pickSnapshots(history: Float32Array[]): Float32Array[] {
   const settled = history[history.length - 1]
   let radius = 0
   for (let i = 0; i < settled.length; i += 3) radius += Math.hypot(settled[i], settled[i + 1], settled[i + 2])
   radius /= settled.length / 3
-  let current = history.length - 1
-  const picks = [current]
-  for (let leg = LEG_MOTION.length - 1; leg >= 0; leg--) {
-    const target = LEG_MOTION[leg] * radius
-    let earlier = Math.max(0, current - 1)
-    while (earlier > 0 && meanMove(history[earlier], history[current]) < target) earlier--
-    picks.unshift(earlier)
-    current = earlier
-  }
-  return picks.map((index) => history[index])
+
+  // Distance still to travel from each picture to the settled one.
+  const left = new Array<number>(history.length).fill(0)
+  for (let i = history.length - 2; i >= 0; i--) left[i] = left[i + 1] + meanMove(history[i], history[i + 1])
+  const total = Math.min(left[0], DRIFT * radius)
+
+  let next = 1
+  return Array.from({ length: SNAPSHOTS }, (_, k) => {
+    const target = total * (1 - k / (SNAPSHOTS - 1))
+    while (next < history.length - 1 && left[next] > target) next++
+    const span = left[next - 1] - left[next]
+    const mix = span > 0 ? Math.max(0, Math.min(1, (left[next - 1] - target) / span)) : 1
+    const a = history[next - 1]
+    return history[next].map((value, i) => a[i] + (value - a[i]) * mix)
+  })
 }
 
 /** Push overlapping thoughts apart, binning them on a grid like the HTML's separate(). */
@@ -266,22 +268,22 @@ function separate(nodes: StrandNode[]): void {
 
 /**
  * How far along its flight a thought is at build time `t` (0 to 1): 0 before
- * it is born, 1 once it has arrived. `rank` is its position in data order
- * as a fraction of the thought count.
+ * it is born, 1 once it has arrived. It eases away and eases to rest. `rank`
+ * is its position in data order as a fraction of the thought count.
  */
 export function arrival(t: number, rank: number): number {
-  const progress = Math.max(0, Math.min(1, (t - rank * BIRTH_SPREAD) * ARRIVAL_RATE))
-  return 1 - (1 - progress) ** 3
+  const p = Math.max(0, Math.min(1, (t - rank * BIRTH_SPREAD) * ARRIVAL_RATE))
+  return p < 0.5 ? 4 * p * p * p : 1 - (-2 * p + 2) ** 3 / 2
 }
 
 /**
- * Which two snapshots a thought is between at build time `t`, and how far
- * along that leg: the layout keeps settling while thoughts fly out.
+ * Which two of `count` pictures the layout is between at build time `t`, and
+ * how far along that leg. The drift is quickest early and dies away.
  */
-export function buildStage(t: number): { from: number; mix: number } {
-  const stage = Math.min(SNAPSHOTS, t * STAGE_RATE)
-  const from = Math.min(SNAPSHOTS - 2, Math.max(0, Math.floor(stage) - 1))
-  return { from, mix: Math.max(0, Math.min(1, stage - from - 1)) }
+export function buildStage(t: number, count: number): { from: number; mix: number } {
+  const stage = (1 - (1 - Math.max(0, Math.min(1, t))) ** 2.4) * (count - 1)
+  const from = Math.min(count - 2, Math.floor(stage))
+  return { from, mix: stage - from }
 }
 
 /**
@@ -305,7 +307,7 @@ export function buildPosition(
     out.z = rest.z * flight
     return true
   }
-  const { from, mix } = buildStage(t)
+  const { from, mix } = buildStage(t, snapshots.length)
   const last = snapshots.length - 1
   const a = snapshots[Math.max(0, from - 1)]
   const b = snapshots[from]
