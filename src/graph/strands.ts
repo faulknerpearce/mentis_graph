@@ -4,17 +4,11 @@ import { linkEnd, nodeSize } from './buildGraph'
 
 /**
  * Strands force approx of Mentis-Colours.html: sequence pulls hard and
- * references tug lightly. The pull to the centre is the same on every axis, so
- * the graph grows round. Overlaps are then pushed apart to the HTML's
+ * references tug lightly. Overlaps are then pushed apart to the HTML's
  * a.r+b.r+6.2 gap.
  */
 export const STRANDS = {
-  charge: -48,
-  range: 520,
-  distance: 22,
   sequence: 0.78,
-  crossLink: 0.12,
-  pull: 0.007,
   /** Half of HTML's 6.2 surface gap, added to each node's visual radius. */
   pad: 3.1,
   /** Passes of the final overlap push, as in the HTML's separate(). */
@@ -25,12 +19,40 @@ export const STRANDS = {
   radiusScale: 2.8,
 } as const
 
+export type Dimensions = 2 | 3
+
+/**
+ * Forces per layout. The flat one is a wide oval: the pull down is stronger
+ * than the pull sideways, and references are weak so thoughts spread evenly
+ * instead of gathering in the middle. The 3D ball is pulled the same on every
+ * axis.
+ */
+const FORCES = {
+  2: { pullX: 0.0012, pullY: 0.0065, charge: -65, range: 800, distance: 24, crossLink: 0.03 },
+  3: { pullX: 0.0056, pullY: 0.0056, charge: -106, range: 884, distance: 37, crossLink: 0.12 },
+} as const
+
+/** Length of the build animation, as in Mentis-Colours.html. */
+export const BUILD_MS = 3900
+/**
+ * How far thoughts move on each leg between pictures, as a share of the
+ * layout's mean radius, measured from Mentis-Colours.html's stored frames.
+ */
+const LEG_MOTION = [0.154, 0.1284, 0.0782, 0.0528, 0.0334, 0.0166, 0.0098, 0.0034]
+/** Pictures of the settling layout kept for the build, first to settled. */
+const SNAPSHOTS = LEG_MOTION.length + 1
+/** Snapshot stages per unit of build time, as in the HTML. */
+const STAGE_RATE = 9.6
+
+/** Share of the build over which thoughts are born, in data order. */
+const BIRTH_SPREAD = 0.26
+/** Build progress a thought needs to arrive once born. */
+const ARRIVAL_RATE = 2.2
+
 /** Cooling to rest from a full and from a warm start. */
 const COLD = { alpha: 1, decay: 0.023 }
 const WARM = { alpha: 0.08, decay: 0.035 }
 const ALPHA_MIN = 0.001
-
-export type Dimensions = 2 | 3
 
 export interface StrandNode {
   id: string
@@ -46,8 +68,10 @@ export interface Point {
   z: number
 }
 
-/** Radius of the disc or ball a new layout's threads wander over. */
-const SEED_RADIUS: Record<Dimensions, number> = { 2: 820, 3: 380 }
+/** Half-axes of the oval or ball a new layout's threads wander over. */
+const SEED_SPREAD = { 2: { x: 1100, y: 620 }, 3: { x: 380, y: 380 } } as const
+/** Spacing of consecutive thoughts in a new layout. */
+const SEED_STEP = 22
 /** Most a thread turns per thought, in radians. */
 const SEED_TURN = 0.9
 
@@ -65,12 +89,12 @@ function seededRandom(seed: number): () => number {
 
 /**
  * Starting spots for `count` thoughts in node order: one smooth wandering
- * thread that turns back before leaving the disc (or ball), so consecutive
+ * thread that turns back before leaving the oval (or ball), so consecutive
  * thoughts start next to each other and the strands look organic.
  */
 export function seedPositions(count: number, dimensions: Dimensions = 2): Point[] {
   const random = seededRandom(0x6d656e74)
-  const radius = SEED_RADIUS[dimensions]
+  const spread = SEED_SPREAD[dimensions]
   const positions: Point[] = []
   let x = 0
   let y = 0
@@ -80,7 +104,7 @@ export function seedPositions(count: number, dimensions: Dimensions = 2): Point[
   for (let i = 0; i < count; i++) {
     heading += (random() - 0.5) * SEED_TURN
     if (dimensions === 3) climb = Math.max(-1.2, Math.min(1.2, climb + (random() - 0.5) * SEED_TURN))
-    const reach = (x * x + y * y + z * z) / (radius * radius)
+    const reach = (x / spread.x) ** 2 + (y / spread.y) ** 2 + (z / spread.x) ** 2
     if (reach > 0.8) {
       const pull = Math.min(1, (reach - 0.8) * 1.5)
       // The thread walks the x/y plane in 2D and the x/z ground plane in 3D.
@@ -88,10 +112,10 @@ export function seedPositions(count: number, dimensions: Dimensions = 2): Point[
       heading += Math.atan2(Math.sin(home - heading), Math.cos(home - heading)) * pull
       if (dimensions === 3) climb += (Math.atan2(-y, Math.hypot(x, z)) - climb) * pull
     }
-    const step = STRANDS.distance * Math.cos(climb)
+    const step = SEED_STEP * Math.cos(climb)
     x += Math.cos(heading) * step
     if (dimensions === 3) {
-      y += Math.sin(climb) * STRANDS.distance
+      y += Math.sin(climb) * SEED_STEP
       z += Math.sin(heading) * step
     } else {
       y += Math.sin(heading) * step
@@ -109,23 +133,25 @@ export function strandRadius(degree: number, importance: number | null | undefin
 /**
  * Run the strands simulation to rest before anything is drawn, so the view
  * knows where every thought is heading. A warm start keeps existing positions
- * and only relaxes the change.
+ * and only relaxes the change. A cold start returns pictures of the layout
+ * settling for the build to play, each three numbers per node.
  */
 export function settleStrands<Node extends StrandNode>(
   nodes: Node[],
   links: GraphLink[],
   linkCounts: Map<string, number>,
   { warm, dimensions = 2 }: { warm: boolean; dimensions?: Dimensions },
-): void {
+): Float32Array[] | null {
   const { alpha, decay } = warm ? WARM : COLD
   const ticks = Math.ceil(Math.log(ALPHA_MIN / alpha) / Math.log(1 - decay))
+  const forces = FORCES[dimensions]
   const strength = (link: GraphLink) => {
     if (link.category === 'sequence') return STRANDS.sequence
     const degree = Math.max(
       linkCounts.get(linkEnd(link.source)) ?? 1,
       linkCounts.get(linkEnd(link.target)) ?? 1,
     )
-    return STRANDS.crossLink / Math.sqrt(degree)
+    return forces.crossLink / Math.sqrt(degree)
   }
   const simulation = forceSimulation<Node>(nodes, dimensions)
     .stop()
@@ -133,23 +159,74 @@ export function settleStrands<Node extends StrandNode>(
     .alpha(alpha)
     .alphaMin(ALPHA_MIN)
     .alphaDecay(decay)
-    .force('x', forceX<Node>(0).strength(STRANDS.pull))
-    .force('y', forceY<Node>(0).strength(STRANDS.pull))
-    .force('z', dimensions === 3 ? forceZ<Node>(0).strength(STRANDS.pull) : null)
+    .force('x', forceX<Node>(0).strength(forces.pullX))
+    .force('y', forceY<Node>(0).strength(forces.pullY))
+    .force('z', dimensions === 3 ? forceZ<Node>(0).strength(forces.pullX) : null)
     .force(
       'charge',
-      forceManyBody<Node>().strength(STRANDS.charge).distanceMax(STRANDS.range).theta(STRANDS.theta),
+      forceManyBody<Node>().strength(forces.charge).distanceMax(forces.range).theta(STRANDS.theta),
     )
     .force(
       'link',
       forceLink<Node, GraphLink>(links)
         .id((node) => node.id)
-        .distance(STRANDS.distance)
+        .distance(forces.distance)
         .strength(strength),
     )
-  simulation.tick(ticks)
+  const picture = () => {
+    const frame = new Float32Array(nodes.length * 3)
+    nodes.forEach((node, i) => frame.set([node.x ?? 0, node.y ?? 0, node.z ?? 0], 3 * i))
+    return frame
+  }
   // Overlap only reads as overlap on a flat layout; a ball is seen through.
-  if (dimensions === 2) separate(nodes)
+  const finish = () => {
+    if (dimensions === 2) separate(nodes)
+  }
+  if (warm) {
+    simulation.tick(ticks)
+    finish()
+    return null
+  }
+  // Keep a picture of every tick, then choose the ones whose spacing moves
+  // thoughts as the HTML's frames do.
+  const history = [picture()]
+  for (let tick = 0; tick < ticks; tick++) {
+    simulation.tick()
+    history.push(picture())
+  }
+  finish()
+  history.push(picture())
+  return pickSnapshots(history)
+}
+
+/** Mean distance thoughts travel between two pictures. */
+function meanMove(a: Float32Array, b: Float32Array): number {
+  let total = 0
+  for (let i = 0; i < a.length; i += 3) {
+    total += Math.hypot(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2])
+  }
+  return total / (a.length / 3)
+}
+
+/**
+ * Walk back from the settled picture, ending each leg once thoughts have
+ * moved LEG_MOTION of the mean radius, so the build drifts like the HTML's.
+ */
+function pickSnapshots(history: Float32Array[]): Float32Array[] {
+  const settled = history[history.length - 1]
+  let radius = 0
+  for (let i = 0; i < settled.length; i += 3) radius += Math.hypot(settled[i], settled[i + 1], settled[i + 2])
+  radius /= settled.length / 3
+  let current = history.length - 1
+  const picks = [current]
+  for (let leg = LEG_MOTION.length - 1; leg >= 0; leg--) {
+    const target = LEG_MOTION[leg] * radius
+    let earlier = Math.max(0, current - 1)
+    while (earlier > 0 && meanMove(history[earlier], history[current]) < target) earlier--
+    picks.unshift(earlier)
+    current = earlier
+  }
+  return picks.map((index) => history[index])
 }
 
 /** Push overlapping thoughts apart, binning them on a grid like the HTML's separate(). */
@@ -185,4 +262,64 @@ function separate(nodes: StrandNode[]): void {
       else bins.set(own, [a])
     }
   }
+}
+
+/**
+ * How far along its flight a thought is at build time `t` (0 to 1): 0 before
+ * it is born, 1 once it has arrived. `rank` is its position in data order
+ * as a fraction of the thought count.
+ */
+export function arrival(t: number, rank: number): number {
+  const progress = Math.max(0, Math.min(1, (t - rank * BIRTH_SPREAD) * ARRIVAL_RATE))
+  return 1 - (1 - progress) ** 3
+}
+
+/**
+ * Which two snapshots a thought is between at build time `t`, and how far
+ * along that leg: the layout keeps settling while thoughts fly out.
+ */
+export function buildStage(t: number): { from: number; mix: number } {
+  const stage = Math.min(SNAPSHOTS, t * STAGE_RATE)
+  const from = Math.min(SNAPSHOTS - 2, Math.max(0, Math.floor(stage) - 1))
+  return { from, mix: Math.max(0, Math.min(1, stage - from - 1)) }
+}
+
+/**
+ * Where thought `i` is at build time `t`, written into `out`; false while it
+ * is unborn. It flies out from the centre while the layout settles under it,
+ * on a curve through the pictures so it never changes course abruptly.
+ */
+export function buildPosition(
+  snapshots: Float32Array[] | null,
+  i: number,
+  rest: Point,
+  t: number,
+  rank: number,
+  out: Point,
+): boolean {
+  const flight = arrival(t, rank)
+  if (flight === 0) return false
+  if (!snapshots) {
+    out.x = rest.x * flight
+    out.y = rest.y * flight
+    out.z = rest.z * flight
+    return true
+  }
+  const { from, mix } = buildStage(t)
+  const last = snapshots.length - 1
+  const a = snapshots[Math.max(0, from - 1)]
+  const b = snapshots[from]
+  const c = snapshots[from + 1]
+  const d = snapshots[Math.min(last, from + 2)]
+  const along = (k: number) =>
+    flight *
+    (b[k] +
+      0.5 *
+        mix *
+        (c[k] - a[k] +
+          mix * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + mix * (3 * (b[k] - c[k]) + d[k] - a[k]))))
+  out.x = along(3 * i)
+  out.y = along(3 * i + 1)
+  out.z = along(3 * i + 2)
+  return true
 }
