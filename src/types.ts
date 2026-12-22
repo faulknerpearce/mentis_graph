@@ -154,7 +154,7 @@ export interface GraphData {
   links: GraphLink[]
 }
 
-export type LayoutMode = 'network' | 'timeline'
+export type LayoutMode = 'network' | 'space' | 'timeline'
 
 export type EdgeToggles = Record<EdgeCategory, boolean>
 

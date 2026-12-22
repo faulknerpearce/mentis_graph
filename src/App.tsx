@@ -4,6 +4,7 @@ import { buildGraph, filterGraph, neighborIdsFor, searchNodes } from './graph/bu
 import { timelineLayout } from './graph/timeline'
 import { FilterPanel } from './components/FilterPanel'
 import { Inspector } from './components/Inspector'
+import { SpaceGraph } from './components/SpaceGraph'
 import { ThoughtGraph, type FocusRequest } from './components/ThoughtGraph'
 import { TypeLegend } from './components/TypeLegend'
 import { Timeline } from './components/Timeline'
@@ -20,7 +21,6 @@ import {
 import type {
   ColorMode,
   EdgeToggles,
-  GraphNode,
   LayoutMode,
   EdgeCategory,
   Thought,
@@ -40,6 +40,7 @@ const LAYOUT_DEFAULTS: Record<
   { sequence: boolean; session: boolean; reference: boolean; color: ColorMode }
 > = {
   network: { sequence: true, session: false, reference: true, color: 'type' },
+  space: { sequence: true, session: false, reference: true, color: 'type' },
   timeline: { sequence: true, session: false, reference: false, color: 'type' },
 }
 
@@ -311,17 +312,29 @@ export default function App() {
       className={`app-shell${panelOpen ? ' panel-open' : ''}${inspecting ? ' inspector-open' : ''}`}
     >
       <div className="stage">
-        <ThoughtGraph
-          data={coloredGraph}
-          layout={layout}
-          timeline={timeline}
-          selectedId={selectedId}
-          highlight={highlight}
-          theme={theme}
-          resetKey={layoutResetKey}
-          focus={focus}
-          onSelect={(node: GraphNode | null) => setSelectedId(node?.id ?? null)}
-        />
+        {layout === 'space' ? (
+          <SpaceGraph
+            data={coloredGraph}
+            selectedId={selectedId}
+            highlight={highlight}
+            theme={theme}
+            resetKey={layoutResetKey}
+            focus={focus}
+            onSelect={(node) => setSelectedId(node?.id ?? null)}
+          />
+        ) : (
+          <ThoughtGraph
+            data={coloredGraph}
+            layout={layout}
+            timeline={timeline}
+            selectedId={selectedId}
+            highlight={highlight}
+            theme={theme}
+            resetKey={layoutResetKey}
+            focus={focus}
+            onSelect={(node) => setSelectedId(node?.id ?? null)}
+          />
+        )}
       </div>
 
       <TopBar
