@@ -1,4 +1,4 @@
-import type { RelationCategory } from '../types'
+import type { EdgeCategory } from '../types'
 
 export interface TypeFamily {
   id: string
@@ -65,7 +65,7 @@ export const CONTESTING_KINDS = new Set(['Contradicts'])
  */
 export const ARCHIVE_THRESHOLD = 8
 
-const CATEGORY_BY_KIND: Record<string, RelationCategory> = {
+const CATEGORY_BY_KIND: Record<string, EdgeCategory> = {
   Supersedes: 'lineage',
   Corrects: 'lineage',
   Invalidates: 'lineage',
@@ -73,11 +73,11 @@ const CATEGORY_BY_KIND: Record<string, RelationCategory> = {
   References: 'reference',
 }
 
-export function categoryOfRelation(kind: string): RelationCategory {
+export function categoryOfRelation(kind: string): EdgeCategory {
   return CATEGORY_BY_KIND[kind] ?? 'reasoning'
 }
 
-export const EDGE_CATEGORIES: { id: RelationCategory; label: string; hint: string }[] = [
+export const EDGE_CATEGORIES: { id: EdgeCategory; label: string; hint: string }[] = [
   { id: 'lineage', label: 'Lineage', hint: 'Supersedes, corrects, invalidates' },
   { id: 'reasoning', label: 'Reasoning', hint: 'Derived from, supports, caused by' },
   { id: 'reference', label: 'References', hint: 'Back-references and #N mentions' },

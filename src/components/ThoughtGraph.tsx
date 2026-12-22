@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { forceCollide, forceX, forceY } from 'd3-force-3d'
 import ForceGraph2D, {
   type ForceGraphMethods,
   type LinkObject,
@@ -16,7 +15,7 @@ import { linkEnd } from '../graph/buildGraph'
 import { arrival, BUILD_MS, buildStage, seedPositions, settleStrands, STRANDS, strandRadius } from '../graph/strands'
 import { TIMELINE_NODE_SIZE, type TimelineLayout } from '../graph/timeline'
 import { CANVAS, withAlpha } from '../theme/palette'
-import type { GraphLink, LayoutMode, MapData, MapNode } from '../types'
+import type { GraphData, GraphLink, GraphNode, LayoutMode } from '../types'
 import { Icon } from './Icon'
 
 export interface FocusRequest {
@@ -25,7 +24,7 @@ export interface FocusRequest {
 }
 
 interface ThoughtGraphProps {
-  data: MapData
+  data: GraphData
   layout: LayoutMode
   /** Lane and time scale for the timeline layout; null in the others. */
   timeline: TimelineLayout | null
@@ -35,21 +34,15 @@ interface ThoughtGraphProps {
   theme: Theme
   resetKey: number
   focus: FocusRequest | null
-  onSelect: (node: MapNode | null) => void
+  onSelect: (node: GraphNode | null) => void
 }
 
-type SimNode = MapNode & NodeObject
+type SimNode = GraphNode & NodeObject
 // The library cannot infer a node union, so it sees plain node objects and
 // callbacks cast back to SimNode.
 type FGData = { nodes: NodeObject[]; links: LinkObject[] }
 type Position = { x: number; y: number }
-type Hover = { node: MapNode; x: number; y: number }
-
-interface TunableForce {
-  strength?: (value: number | ((item: never) => number)) => TunableForce
-  distance?: (value: number | ((item: never) => number)) => TunableForce
-  distanceMax?: (value: number) => TunableForce
-}
+type Hover = { node: GraphNode; x: number; y: number }
 
 /** Max pointer travel (px) still counted as a click, not a pan. */
 const CLICK_MOVE_TOLERANCE_PX = 6
@@ -60,27 +53,6 @@ const LINK_WIDTH = 0.85
 const SELECTED_LINK_WIDTH = 1
 /** Zoom level above which thought labels are drawn. */
 const LABEL_ZOOM = 8
-const TOPIC_LABEL_ZOOM = 0.7
-/**
- * Simulation timing per layout. The strands layout is settled before it is
- * drawn (see settleStrands), so the library never ticks it; the topic map
- * cools slowly so every thought has time to reach its topic hub.
- */
-const COOLING: Record<LayoutMode, { velocityDecay: number; alphaDecay: number; ticks: number }> = {
-  network: { velocityDecay: 0.38, alphaDecay: 0.014, ticks: 0 },
-  topics: { velocityDecay: 0.45, alphaDecay: 0.011, ticks: 640 },
-  timeline: { velocityDecay: 0.6, alphaDecay: 0.1, ticks: 30 },
-}
-
-/**
- * The topic map gathers each thought round its topic hub; references never
- * pull because there are too many of them.
- */
-const TOPIC_PHYSICS = {
-  links: { session: [16, 0.2], lineage: [40, 0.1], reasoning: [40, 0.1], reference: [60, 0], sequence: [30, 0.1], topic: [18, 1] },
-  charge: { topic: -2500, thought: -10, range: 180 },
-  pull: 0.012,
-} as const
 
 /** Scratch positions reused while painting, so a frame allocates none. */
 const nodePlace: Position = { x: 0, y: 0 }
@@ -137,7 +109,6 @@ export function ThoughtGraph({
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [hover, setHover] = useState<Hover | null>(null)
   const palette = CANVAS[theme]
-  const cooling = COOLING[layout]
   const hoveredId = hover?.node.id ?? null
   // As in the HTML, a hovered thought takes over from the selection as the
   // one whose links and neighbours are lit.
@@ -196,12 +167,12 @@ export function ThoughtGraph({
     const nodes = data.nodes.map((n, i) => {
       const pos = posRef.current.get(n.id)
       const node = (pos ? { ...n, ...pos } : { ...n }) as SimNode
-      if (strands && n.kind === 'thought') {
+      if (strands) {
         node.size = strandRadius(linkCounts.get(n.id) ?? 0, n.thought.importance)
         if (!pos) Object.assign(node, seeds[i])
       }
       // The timeline pins every thought to its slot in its day's stack.
-      const slot = timeline && n.kind === 'thought' ? timeline.positions.get(n.id) : undefined
+      const slot = timeline?.positions.get(n.id)
       if (slot) {
         node.x = node.fx = slot.x
         node.y = node.fy = slot.y
@@ -212,9 +183,7 @@ export function ThoughtGraph({
     nodesRef.current = nodes
     // Thoughts are born oldest first across every chain, as the HTML's ids are
     // chronological, so chains grow together rather than one after another.
-    const thoughts = nodes
-      .filter((n) => n.kind === 'thought')
-      .sort((a, b) => a.time - b.time || a.index - b.index)
+    const thoughts = [...nodes].sort((a, b) => a.time - b.time || a.index - b.index)
     rankRef.current = new Map(thoughts.map((n, i) => [n.id, i / thoughts.length]))
     indexRef.current = new Map(nodes.map((n, i) => [n.id, i]))
     const links = data.links.map((l) => ({ ...l }))
@@ -233,37 +202,6 @@ export function ThoughtGraph({
   }, [data, layout, linkCounts, resetKey, strands, timeline])
 
   const mounted = size.width > 0
-  useEffect(() => {
-    const fg = fgRef.current
-    // Strands are settled before drawing, so the library has nothing to run.
-    if (!mounted || !fg || layout === 'network') return
-    fg.d3Force('center', null)
-    const charge = fg.d3Force('charge') as unknown as TunableForce | undefined
-    const link = fg.d3Force('link') as unknown as TunableForce | undefined
-
-    if (layout === 'timeline') {
-      // Every thought is pinned, so no force needs to move anything.
-      fg.d3Force('x', null)
-      fg.d3Force('y', null)
-      charge?.strength?.(0)
-      link?.strength?.(0)
-    } else {
-      fg.d3Force('x', forceX<NodeObject>(0).strength(TOPIC_PHYSICS.pull))
-      fg.d3Force('y', forceY<NodeObject>(0).strength(TOPIC_PHYSICS.pull))
-      charge?.strength?.((n: SimNode) =>
-        n.kind === 'topic' ? TOPIC_PHYSICS.charge.topic : TOPIC_PHYSICS.charge.thought,
-      )
-      charge?.distanceMax?.(TOPIC_PHYSICS.charge.range)
-      link?.distance?.((l: GraphLink) => TOPIC_PHYSICS.links[l.category][0])
-      link?.strength?.((l: GraphLink) => TOPIC_PHYSICS.links[l.category][1])
-    }
-    const collide = forceCollide<NodeObject>((node) => {
-      const n = node as SimNode
-      return n.size + (n.kind === 'topic' ? 18 : 8)
-    }).iterations(2)
-    fg.d3Force('collide', layout === 'timeline' ? null : collide)
-    fg.d3ReheatSimulation()
-  }, [graphData, layout, mounted])
 
   useEffect(() => {
     const el = containerRef.current
@@ -398,7 +336,7 @@ export function ThoughtGraph({
   const placeInto = useCallback(
     (n: SimNode, out: Position): boolean => {
       const t = buildTimeRef.current
-      if (!strands || n.kind !== 'thought' || t >= 1) {
+      if (!strands || t >= 1) {
         out.x = n.x ?? 0
         out.y = n.y ?? 0
         return true
@@ -436,7 +374,6 @@ export function ThoughtGraph({
       const { x, y } = nodePlace
 
       const selected = n.id === selectedId
-      const hovered = n.id === hoveredId
       const dimmed = isDimmed(n.id)
       const neighbor = hoveredId
         ? hoverNeighbors.has(n.id) && hoverNeighbors.size < 10
@@ -444,25 +381,6 @@ export function ThoughtGraph({
           Boolean(highlight?.has(n.id)) &&
           !selected &&
           (highlight?.size ?? 0) < 12
-
-      if (n.kind === 'topic') {
-        const alpha = dimmed ? palette.dimOpacity : 1
-        ctx.beginPath()
-        ctx.arc(x, y, n.size, 0, 2 * Math.PI)
-        ctx.fillStyle = withAlpha(palette.topicFill, alpha)
-        ctx.fill()
-        ctx.lineWidth = (selected || hovered ? 1.6 : 1) / scale
-        ctx.strokeStyle = withAlpha(n.color, alpha)
-        ctx.stroke()
-        if (scale >= TOPIC_LABEL_ZOOM || selected) {
-          ctx.font = font(Math.max(11 / scale, 2.6))
-          ctx.textAlign = 'center'
-          ctx.textBaseline = 'middle'
-          ctx.fillStyle = withAlpha(palette.label, alpha)
-          ctx.fillText(n.title, x, y)
-        }
-        return
-      }
 
       // Mentis-Colours.html orb: flat fill only. No version rings, no contested halo.
       const retired = n.status === 'retired'
@@ -651,12 +569,12 @@ export function ThoughtGraph({
           ctx.beginPath()
           ctx.moveTo(placeA.x, placeA.y)
           ctx.lineTo(placeB.x, placeB.y)
-          ctx.strokeStyle = other.kind === 'thought' ? withAlpha(other.color, 0.73) : resolveLinkColor(link, false)
+          ctx.strokeStyle = withAlpha(other.color, 0.73)
           ctx.stroke()
         }
       }
     },
-    [placeInto, graphData.links, palette.label, resolveLinkColor, selectedId, activeId, strands, touchesActive],
+    [placeInto, graphData.links, palette.label, selectedId, activeId, strands, touchesActive],
   )
 
   const paintFrame = useCallback(
@@ -747,10 +665,9 @@ export function ThoughtGraph({
           enablePointerInteraction={false}
           enablePanInteraction={allowPan}
           onEngineStop={handleEngineStop}
-          cooldownTicks={cooling.ticks}
+          // Positions are settled or pinned before drawing, so nothing to run.
+          cooldownTicks={0}
           autoPauseRedraw={!building}
-          d3VelocityDecay={cooling.velocityDecay}
-          d3AlphaDecay={cooling.alphaDecay}
           minZoom={0.05}
           maxZoom={12}
         />
@@ -766,9 +683,7 @@ export function ThoughtGraph({
             transform: `translate(${Math.max(0, Math.min(size.width - tipWidthRef.current, hover.x + 12))}px, ${Math.max(0, hover.y - 36)}px)`,
           }}
         >
-          {hover.node.kind === 'topic'
-            ? `${hover.node.title} · ${hover.node.count} memories`
-            : `${hover.node.thoughtType} #${hover.node.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
+          {`${hover.node.thoughtType} #${hover.node.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
         </div>
       )}
 

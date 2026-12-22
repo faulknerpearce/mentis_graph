@@ -2,13 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listChains, loadThoughtsForChains } from './api/mentis'
 import { buildGraph, filterGraph, neighborIdsFor, searchNodes } from './graph/buildGraph'
 import { timelineLayout } from './graph/timeline'
-import { buildTopicIndex, withTopics } from './graph/topics'
 import { FilterPanel } from './components/FilterPanel'
 import { Inspector } from './components/Inspector'
 import { ThoughtGraph, type FocusRequest } from './components/ThoughtGraph'
 import { TypeLegend } from './components/TypeLegend'
 import { Timeline } from './components/Timeline'
-import { TopicPanel } from './components/TopicPanel'
 import { TopBar } from './components/TopBar'
 import { useTheme } from './hooks/useTheme'
 import { facetOptions } from './lib/facets'
@@ -22,11 +20,10 @@ import {
 import type {
   ColorMode,
   EdgeToggles,
+  GraphNode,
   LayoutMode,
-  MapNode,
-  RelationCategory,
+  EdgeCategory,
   Thought,
-  TopicNode,
 } from './types'
 
 const ALL_EDGES: EdgeToggles = {
@@ -43,7 +40,6 @@ const LAYOUT_DEFAULTS: Record<
   { sequence: boolean; session: boolean; reference: boolean; color: ColorMode }
 > = {
   network: { sequence: true, session: false, reference: true, color: 'type' },
-  topics: { sequence: false, session: true, reference: true, color: 'chain' },
   timeline: { sequence: true, session: false, reference: false, color: 'type' },
 }
 
@@ -205,16 +201,9 @@ export default function App() {
     [layout, fullGraph.nodes],
   )
 
-  const topicIndex = useMemo(() => buildTopicIndex(fullGraph.nodes), [fullGraph.nodes])
-
-  const mapData = useMemo(
-    () => (layout === 'topics' ? withTopics(visibleGraph, topicIndex) : visibleGraph),
-    [layout, visibleGraph, topicIndex],
-  )
-
   const coloredGraph = useMemo(
-    () => colorizeGraph(mapData, theme, colorOf),
-    [mapData, theme, colorOf],
+    () => colorizeGraph(visibleGraph, theme, colorOf),
+    [visibleGraph, theme, colorOf],
   )
 
   const searchResults = useMemo(
@@ -223,10 +212,10 @@ export default function App() {
   )
 
   const highlight = useMemo(() => {
-    if (selectedId) return neighborIdsFor(selectedId, mapData.links)
+    if (selectedId) return neighborIdsFor(selectedId, visibleGraph.links)
     if (searchResults) return new Set(searchResults.map((n) => n.id))
     return null
-  }, [selectedId, mapData.links, searchResults])
+  }, [selectedId, visibleGraph.links, searchResults])
 
   const typeOptions = useMemo(
     () => facetOptions(statusScoped.nodes, (n) => n.thoughtType),
@@ -242,7 +231,7 @@ export default function App() {
   )
 
   const edgeCounts = useMemo(() => {
-    const counts: Record<RelationCategory, number> = {
+    const counts: Record<EdgeCategory, number> = {
       lineage: 0,
       reasoning: 0,
       reference: 0,
@@ -250,7 +239,7 @@ export default function App() {
       sequence: 0,
     }
     for (const link of scoped.links) {
-      if (link.category !== 'topic') counts[link.category] += 1
+      counts[link.category] += 1
     }
     return counts
   }, [scoped.links])
@@ -270,20 +259,6 @@ export default function App() {
   const times = useMemo(() => scoped.nodes.map((n) => n.time), [scoped.nodes])
 
   const selectedNode = selectedId ? (nodesById.get(selectedId) ?? null) : null
-  const selectedTopic = useMemo(
-    () =>
-      (coloredGraph.nodes.find((n) => n.kind === 'topic' && n.id === selectedId) as
-        | TopicNode
-        | undefined) ?? null,
-    [coloredGraph.nodes, selectedId],
-  )
-  const topicMembers = useMemo(() => {
-    if (!selectedTopic) return []
-    return visibleGraph.nodes.filter((n) =>
-      topicIndex.byThought.get(n.id)?.includes(selectedTopic.title),
-    )
-  }, [selectedTopic, visibleGraph.nodes, topicIndex])
-
   const changeLayout = (next: LayoutMode) => {
     if (next === layout) return
     if (layout === 'timeline' && until != null) setHistoryOpen(true)
@@ -324,7 +299,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const inspecting = Boolean(selectedNode || selectedTopic)
+  const inspecting = Boolean(selectedNode)
   const activeChains = chainOptions.filter((option) => !chains || chains.has(option.value))
   const title = activeChains.length === 1
     ? activeChains[0].label
@@ -345,7 +320,7 @@ export default function App() {
           theme={theme}
           resetKey={layoutResetKey}
           focus={focus}
-          onSelect={(node: MapNode | null) => setSelectedId(node?.id ?? null)}
+          onSelect={(node: GraphNode | null) => setSelectedId(node?.id ?? null)}
         />
       </div>
 
@@ -409,26 +384,11 @@ export default function App() {
         />
       )}
 
-      {selectedTopic && (
-        <TopicPanel
-          key={selectedTopic.id}
-          topic={selectedTopic}
-          members={topicMembers}
-          colorOf={colorOf}
-          chainColor={chainColor}
-          onSelect={focusOn}
-          onClose={() => setSelectedId(null)}
-        />
-      )}
-
       <div className="network-summary">
         <span className="eyebrow">Mentis Graph / {activeChains.length} {activeChains.length === 1 ? 'chain' : 'chains'}</span>
         <h1 title={title}>{title}</h1>
         <div className="stats">
           {visibleGraph.nodes.length.toLocaleString()} thoughts · {visibleGraph.links.length.toLocaleString()} links
-          {layout === 'topics' && (
-            <> · {(coloredGraph.nodes.length - visibleGraph.nodes.length).toLocaleString()} topics</>
-          )}
           {progress && !initialLoad && <span className="stats-progress">{progress}</span>}
         </div>
       </div>

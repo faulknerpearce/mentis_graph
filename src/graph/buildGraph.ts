@@ -13,7 +13,6 @@ import {
   familyOf,
   RETIRING_KINDS,
 } from './taxonomy'
-import { thoughtTopics } from './topics'
 
 /** Thoughts by the same agent on the same chain closer than this share a session. */
 export const SESSION_GAP_MS = 45 * 60 * 1000
@@ -215,7 +214,6 @@ export function buildGraph(thoughts: Thought[]): GraphData {
       versions: versions.get(thought.id) ?? [],
       archived: isArchive(thought.id) ? (archivedCount.get(thought.id) ?? 0) : 0,
       session: sessions.get(thought.id) ?? thought.id,
-      topics: thoughtTopics(thought.tags ?? [], thought.concepts ?? [], chainKey),
       degree: connections,
       size: nodeSize(connections, thought.importance),
       color: '',
@@ -281,7 +279,7 @@ export function filterGraph(data: GraphData, filters: GraphFilters): GraphData {
   const seen = new Set<string>()
   for (const link of data.links) {
     const category = link.category
-    if (category === 'topic' || category === 'sequence' || category === 'session') continue
+    if (category === 'sequence' || category === 'session') continue
     if (!filters.edges[category]) continue
     const source = resolve(linkEnd(link.source))
     const target = resolve(linkEnd(link.target))

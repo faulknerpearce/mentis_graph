@@ -94,7 +94,6 @@ export interface TraverseResponse {
  * - reference: plain back-references (References relations and positional refs)
  * - session: consecutive thoughts from one working session
  * - sequence: append order within a chain (prev_hash)
- * - topic: thought-to-topic membership in the topic map (not user-toggleable)
  */
 export type EdgeCategory =
   | 'lineage'
@@ -102,8 +101,6 @@ export type EdgeCategory =
   | 'reference'
   | 'session'
   | 'sequence'
-  | 'topic'
-export type RelationCategory = Exclude<EdgeCategory, 'topic'>
 
 /**
  * - live: returned by default MentisDB retrieval
@@ -135,8 +132,6 @@ export interface GraphNode {
   archived: number
   /** Inferred working session: same chain and agent, written in one burst. */
   session: string
-  /** Normalised topics drawn from tags and concepts. */
-  topics: string[]
   degree: number
   /** Visual radius in graph units. */
   size: number
@@ -159,27 +154,9 @@ export interface GraphData {
   links: GraphLink[]
 }
 
-export interface TopicNode {
-  kind: 'topic'
-  id: string
-  title: string
-  /** Visible member thoughts. */
-  count: number
-  chains: string[]
-  size: number
-  color: string
-}
+export type LayoutMode = 'network' | 'timeline'
 
-export type MapNode = GraphNode | TopicNode
-
-export interface MapData {
-  nodes: MapNode[]
-  links: GraphLink[]
-}
-
-export type LayoutMode = 'network' | 'topics' | 'timeline'
-
-export type EdgeToggles = Record<RelationCategory, boolean>
+export type EdgeToggles = Record<EdgeCategory, boolean>
 
 export interface FacetOption {
   value: string

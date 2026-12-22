@@ -1,21 +1,18 @@
 import type { Theme } from '../hooks/useTheme'
 import type {
   ColorMode,
+  GraphData,
   GraphLink,
   GraphNode,
-  MapData,
-  RelationCategory,
+  EdgeCategory,
 } from '../types'
 
 export interface CanvasPalette {
   background: string
   label: string
   selectedStroke: string
-  topic: string
   linkFallback: string
   dimOpacity: number
-  /** Solid fill for topic hubs, a step off the background. */
-  topicFill: string
   labelFont: string
 }
 
@@ -25,20 +22,16 @@ export const CANVAS: Record<Theme, CanvasPalette> = {
     background: '#f3f6f5',
     label: '#3a4548',
     selectedStroke: '#04110f',
-    topic: '#5a6a6e',
     linkFallback: 'rgba(46, 230, 201, 0.28)',
     dimOpacity: 0.28,
-    topicFill: '#e4ecea',
     labelFont: '500 1em Menlo, ui-monospace, monospace',
   },
   dark: {
     background: '#07080b',
     label: '#a6abbb',
     selectedStroke: '#2ee6c9',
-    topic: '#a6abbb',
     linkFallback: 'rgba(166, 171, 187, 0.34)',
     dimOpacity: 0.22,
-    topicFill: '#11131a',
     labelFont: '500 1em Menlo, ui-monospace, monospace',
   },
 }
@@ -158,11 +151,6 @@ const SPINE_COLOR: Record<Theme, string> = {
   dark: 'rgba(166, 171, 187, 0.28)',
 }
 
-const TOPIC_LINK_COLOR: Record<Theme, string> = {
-  light: 'rgba(90, 106, 110, 0.2)',
-  dark: 'rgba(166, 171, 187, 0.18)',
-}
-
 export function typeColor(thoughtType: string, theme: Theme): string {
   return TYPE_COLORS[theme][thoughtType] ?? FALLBACK_TYPE[theme]
 }
@@ -187,14 +175,12 @@ export function linkColor(link: Pick<GraphLink, 'category' | 'kind'>, theme: The
       return SPINE_COLOR[theme]
     case 'reference':
       return REF_COLOR[theme]
-    case 'topic':
-      return TOPIC_LINK_COLOR[theme]
     default:
       return withAlpha(relationColor(link.kind, theme), RELATION_OPACITY[theme])
   }
 }
 
-const EDGE_SAMPLE_KIND: Record<RelationCategory, string> = {
+const EDGE_SAMPLE_KIND: Record<EdgeCategory, string> = {
   lineage: 'Supersedes',
   reasoning: 'DerivedFrom',
   reference: 'References',
@@ -203,20 +189,20 @@ const EDGE_SAMPLE_KIND: Record<RelationCategory, string> = {
 }
 
 /** Legend swatch for a connection category, a little stronger than on canvas. */
-export function edgeSampleColor(category: RelationCategory, theme: Theme): string {
+export function edgeSampleColor(category: EdgeCategory, theme: Theme): string {
   const color = linkColor({ category, kind: EDGE_SAMPLE_KIND[category] }, theme)
   return withAlpha(color, 0.85)
 }
 
 export function colorizeGraph(
-  data: MapData,
+  data: GraphData,
   theme: Theme,
   nodeColor: (node: GraphNode) => string,
-): MapData {
+): GraphData {
   return {
     nodes: data.nodes.map((node) => ({
       ...node,
-      color: node.kind === 'topic' ? CANVAS[theme].topic : nodeColor(node),
+      color: nodeColor(node),
     })),
     links: data.links.map((link) => ({ ...link, color: linkColor(link, theme) })),
   }

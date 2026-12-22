@@ -1,14 +1,14 @@
 import type { CSSProperties } from 'react'
 import { EDGE_CATEGORIES, TYPE_FAMILIES, OTHER_FAMILY, familyOf } from '../graph/taxonomy'
 import { toggleFacet } from '../lib/facets'
-import type { ColorMode, RelationCategory, EdgeToggles, FacetOption } from '../types'
+import type { ColorMode, EdgeCategory, EdgeToggles, FacetOption } from '../types'
 
 interface FilterPanelProps {
   colorMode: ColorMode
   onColorModeChange: (mode: ColorMode) => void
   typeColor: (thoughtType: string) => string
-  edgeColor: (category: RelationCategory) => string
-  edgeCounts: Record<RelationCategory, number>
+  edgeColor: (category: EdgeCategory) => string
+  edgeCounts: Record<EdgeCategory, number>
   edges: EdgeToggles
   onEdgesChange: (edges: EdgeToggles) => void
   showRetired: boolean
