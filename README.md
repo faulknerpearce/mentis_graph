@@ -2,7 +2,7 @@
 
 Interactive force-directed viewer for [MentisDB](https://github.com/faulknerpearce) thought chains — a visual map of agent memory: decisions, lessons, corrections, plans, and the relations that bind them.
 
-![Mentis Thought Graph network in dark mode: thoughts coloured by type, threaded into strands by their links, with the filter panel and timeline](docs/mentis-graph-dark.jpg)
+![Mentis Thought Graph network in dark mode: thoughts coloured by type, threaded into strands by their links](docs/mentis-graph-dark.jpg)
 
 ## What it does
 
@@ -93,6 +93,6 @@ First load with many chains can take a moment while thoughts are traversed from 
 ## Stack
 
 - **App:** Vite + React 19 + TypeScript
-- **Graph:** [`react-force-graph-2d`](https://github.com/vasturiano/react-force-graph) + `d3-force-3d`
+- **Graph:** [`react-force-graph-2d`](https://github.com/vasturiano/react-force-graph) + `d3-force-3d`; the 3D view is drawn on a 2D canvas
 - **Content:** `react-markdown` + `remark-gfm`
 - **Data:** MentisDB REST (`/v1/chains`, `/v1/thoughts/traverse`)
