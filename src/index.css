@@ -1331,3 +1331,8 @@ summary:focus-visible {
   background: var(--hover);
   border-color: var(--border);
 }
+
+.graph-canvas > canvas {
+  display: block;
+  touch-action: none;
+}

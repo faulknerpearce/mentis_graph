@@ -230,3 +230,12 @@ export function withAlpha(color: string, alpha: number): string {
   const b = Number.parseInt(raw.slice(4, 6), 16)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
+
+/** `color` moved `share` of the way to `toward`; both are #rrggbb. */
+export function mixColor(color: string, toward: string, share: number): string {
+  const channel = (hex: string, i: number) => Number.parseInt(hex.slice(i, i + 2), 16)
+  const mixed = [1, 3, 5].map((i) =>
+    Math.round(channel(color, i) * (1 - share) + channel(toward, i) * share),
+  )
+  return `rgb(${mixed.join(', ')})`
+}

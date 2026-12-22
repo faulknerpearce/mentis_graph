@@ -8,9 +8,10 @@ Interactive force-directed viewer for [MentisDB](https://github.com/faulknerpear
 
 Mentis Graph connects to a local MentisDB daemon over REST and renders every loaded thought as a node in a force-directed graph. Nodes are coloured by thought type and sized by how connected and important they are.
 
-### Two views
+### Three views
 
 - **Strands** (default): one force-directed graph of every thought. Append-order strands, references and relations pull thoughts together, so chains form long threads that knot where they reference each other. Session links are off by default in this view.
+- **3D**: the same graph settled as a ball that turns on its vertical axis, drawn flat with no shading. Drag to turn it, scroll to zoom.
 - **Timeline**: time runs left to right with one horizontal lane per chain, largest on top. Each day's thoughts form a vertical stack in the order they were written; very busy days wrap into a second column. Reference links are off by default here.
 
 ### Connections
@@ -36,6 +37,7 @@ Turn on **Show retired memories** to see the full history.
 ## Features
 
 - **Color by** thought type, chain or agent, with a distinct colour per type in light and dark themes
+- **Motion**: thoughts spring out from the centre oldest first (**Replay** plays it again). In Strands and Timeline, drag a thought to stretch it and let it snap back
 - **Time slider**: scrub or replay how the network grew
 - **Search** (⌘K): highlights matches; Enter jumps to a result
 - **Inspector**: markdown content, importance and confidence, earlier versions, and connections grouped by relation (for example "Superseded by").
@@ -70,10 +72,10 @@ Vite proxies `/api/*` → `http://127.0.0.1:9472/*` so the browser avoids CORS. 
 
 ## Usage
 
-- **View** (top centre): switch between **Strands** and **Timeline**.
+- **View** (top centre): switch between **Strands**, **3D** and **Timeline**.
 - **Chains & filters** (right): color mode, memory state, connection types, chains and type families. Hover a row and click **only** to isolate it.
 - **Click a node** to open the inspector and light up its neighbourhood. Esc closes it.
-- **Zoom in** to read labels: each thought's index and type appear.
+- **Zoom in** to read labels: each thought's index and type appear (Strands and Timeline).
 - **History** (bottom): drag to show memory as it stood on a date, or press play.
 
 First load with many chains can take a moment while thoughts are traversed from MentisDB.

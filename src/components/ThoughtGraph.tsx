@@ -12,11 +12,12 @@ import ForceGraph2D, {
 } from 'react-force-graph-2d'
 import type { Theme } from '../hooks/useTheme'
 import { linkEnd } from '../graph/buildGraph'
-import { arrival, BUILD_MS, buildStage, seedPositions, settleStrands, STRANDS, strandRadius } from '../graph/strands'
+import { BUILD_MS, expansion, rubberBand, snapBack, SNAP_MS } from '../graph/spring'
+import { seedPositions, settleStrands, strandRadius } from '../graph/strands'
 import { TIMELINE_NODE_SIZE, type TimelineLayout } from '../graph/timeline'
 import { CANVAS, withAlpha } from '../theme/palette'
 import type { GraphData, GraphLink, GraphNode, LayoutMode } from '../types'
-import { Icon } from './Icon'
+import { NodeTip, ZoomControls } from './GraphChrome'
 
 export interface FocusRequest {
   id: string
@@ -25,7 +26,7 @@ export interface FocusRequest {
 
 interface ThoughtGraphProps {
   data: GraphData
-  layout: LayoutMode
+  layout: Exclude<LayoutMode, 'space'>
   /** Lane and time scale for the timeline layout; null in the others. */
   timeline: TimelineLayout | null
   selectedId: string | null
@@ -43,6 +44,11 @@ type SimNode = GraphNode & NodeObject
 type FGData = { nodes: NodeObject[]; links: LinkObject[] }
 type Position = { x: number; y: number }
 type Hover = { node: GraphNode; x: number; y: number }
+/** A grabbed thought and the neighbours it tows, each with its resting spot. */
+interface Tug {
+  parts: { node: SimNode; home: Position; share: number }[]
+  offset: Position
+}
 
 /** Max pointer travel (px) still counted as a click, not a pan. */
 const CLICK_MOVE_TOLERANCE_PX = 6
@@ -53,6 +59,10 @@ const LINK_WIDTH = 0.85
 const SELECTED_LINK_WIDTH = 1
 /** Zoom level above which thought labels are drawn. */
 const LABEL_ZOOM = 8
+/** Furthest a dragged thought stretches from home, in screen pixels. */
+const STRETCH_PX = 90
+/** How much of a drag its direct neighbours follow. */
+const TOW_SHARE = 0.22
 
 /** Scratch positions reused while painting, so a frame allocates none. */
 const nodePlace: Position = { x: 0, y: 0 }
@@ -91,21 +101,19 @@ export function ThoughtGraph({
   const needsFitRef = useRef(true)
   const lastLayoutRef = useRef(layout)
   // Build animation: thoughts are hidden until the settled layout is fitted,
-  // then fly out from the centre in data order.
+  // then spring out from the centre in data order.
   const pendingBuildRef = useRef(false)
   const buildStartRef = useRef<number | null>(null)
   const buildTimerRef = useRef<number | undefined>(undefined)
-  const buildTimeRef = useRef(1)
-  const rankRef = useRef(new Map<string, number>())
-  // Snapshots of the layout settling, indexed by node order, and the pair of
-  // them the current frame sits between.
-  const snapshotsRef = useRef<Float32Array[] | null>(null)
-  const indexRef = useRef(new Map<string, number>())
-  const stageRef = useRef({ from: 0, mix: 0 })
+  const elapsedRef = useRef(BUILD_MS)
+  const rankRef = useRef(new Map<string, { rank: number; seed: number }>())
+  const tugRef = useRef<Tug | null>(null)
+  const snapFrameRef = useRef(0)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
 
   const [building, setBuilding] = useState(false)
+  const [tugging, setTugging] = useState(false)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [hover, setHover] = useState<Hover | null>(null)
   const palette = CANVAS[theme]
@@ -113,7 +121,21 @@ export function ThoughtGraph({
   // As in the HTML, a hovered thought takes over from the selection as the
   // one whose links and neighbours are lit.
   const activeId = hoveredId ?? selectedId
-  const tipWidthRef = useRef(0)
+
+  /** Put every tugged thought back where it rests; safe to call mid-render. */
+  const restoreTug = useCallback(() => {
+    cancelAnimationFrame(snapFrameRef.current)
+    for (const { node, home } of tugRef.current?.parts ?? []) {
+      node.x = home.x
+      node.y = home.y
+      posRef.current.set(node.id, { ...home })
+    }
+    tugRef.current = null
+  }, [])
+  const releaseTug = useCallback(() => {
+    restoreTug()
+    setTugging(false)
+  }, [restoreTug])
 
   // Count only links participating in the simulation.
   const linkCounts = useMemo(() => {
@@ -142,6 +164,7 @@ export function ThoughtGraph({
 
   // Preserve simulation positions across data refreshes.
   const graphData = useMemo(() => {
+    restoreTug()
     let rebuild = false
     if (nodesRef.current.length === 0) {
       needsFitRef.current = true
@@ -183,23 +206,17 @@ export function ThoughtGraph({
     nodesRef.current = nodes
     // Thoughts are born oldest first across every chain, as the HTML's ids are
     // chronological, so chains grow together rather than one after another.
-    const thoughts = [...nodes].sort((a, b) => a.time - b.time || a.index - b.index)
-    rankRef.current = new Map(thoughts.map((n, i) => [n.id, i / thoughts.length]))
-    indexRef.current = new Map(nodes.map((n, i) => [n.id, i]))
+    const byAge = [...nodes].sort((a, b) => a.time - b.time || a.index - b.index)
+    rankRef.current = new Map(
+      byAge.map((n, i) => [n.id, { rank: i / byAge.length, seed: i }]),
+    )
     const links = data.links.map((l) => ({ ...l }))
-    snapshotsRef.current = null
-    if (strands) {
-      snapshotsRef.current = settleStrands(nodes, links, (l: GraphLink) => {
-        if (l.category === 'sequence') return STRANDS.sequence
-        const degree = Math.max(
-          linkCounts.get(linkEnd(l.source)) ?? 1,
-          linkCounts.get(linkEnd(l.target)) ?? 1,
-        )
-        return STRANDS.crossLink / Math.sqrt(degree)
-      }, warm)
-    }
+    if (strands) settleStrands(nodes, links, linkCounts, { warm })
     return { nodes, links }
-  }, [data, layout, linkCounts, resetKey, strands, timeline])
+  }, [data, layout, linkCounts, resetKey, strands, timeline, restoreTug])
+
+  // A data change drops any drag in progress.
+  useEffect(() => setTugging(false), [graphData])
 
   const mounted = size.width > 0
 
@@ -261,32 +278,106 @@ export function ThoughtGraph({
     [],
   )
 
-  // Own click + hover handling: force-graph's pointer interaction fights pans.
+  /** Stretch the grabbed thought, and a little of its neighbours, by a drag. */
+  const stretch = useCallback((tug: Tug, x: number, y: number) => {
+    tug.offset = { x, y }
+    for (const { node, home, share } of tug.parts) {
+      node.x = home.x + x * share
+      node.y = home.y + y * share
+    }
+  }, [])
+
+  const grab = useCallback(
+    (node: SimNode): Tug => {
+      releaseTug()
+      const towed = new Set<string>()
+      for (const link of data.links) {
+        const source = linkEnd(link.source)
+        const target = linkEnd(link.target)
+        if (source === node.id) towed.add(target)
+        else if (target === node.id) towed.add(source)
+      }
+      // The drawn objects: nodesRef can hold a copy React has discarded.
+      const parts = (graphData.nodes as SimNode[])
+        .filter((n) => n.id === node.id || towed.has(n.id))
+        .map((n) => ({
+          node: n,
+          home: { x: n.x ?? 0, y: n.y ?? 0 },
+          share: n.id === node.id ? 1 : TOW_SHARE,
+        }))
+      const tug = { parts, offset: { x: 0, y: 0 } }
+      tugRef.current = tug
+      setTugging(true)
+      return tug
+    },
+    [data.links, graphData, releaseTug],
+  )
+
+  /** Let go: the stretched thoughts wobble back home. */
+  const letGo = useCallback(
+    (tug: Tug) => {
+      const { x, y } = tug.offset
+      const start = performance.now()
+      const step = () => {
+        const elapsed = performance.now() - start
+        if (elapsed >= SNAP_MS) {
+          releaseTug()
+          return
+        }
+        const left = snapBack(elapsed)
+        stretch(tug, x * left, y * left)
+        snapFrameRef.current = requestAnimationFrame(step)
+      }
+      snapFrameRef.current = requestAnimationFrame(step)
+    },
+    [releaseTug, stretch],
+  )
+
+  useEffect(() => () => cancelAnimationFrame(snapFrameRef.current), [])
+
+  // Own click, drag and hover handling: force-graph's pointer interaction fights pans.
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
 
-    let down: { x: number; y: number; onNode: boolean } | null = null
+    let down: { x: number; y: number; node: SimNode | null; tug: Tug | null } | null = null
 
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return
-      const onNode = Boolean(nodeAtClient(event.clientX, event.clientY))
-      pointerOnNodeRef.current = onNode
-      down = { x: event.clientX, y: event.clientY, onNode }
+      const node = nodeAtClient(event.clientX, event.clientY)
+      pointerOnNodeRef.current = Boolean(node)
+      down = { x: event.clientX, y: event.clientY, node, tug: null }
     }
 
     const onPointerUp = (event: PointerEvent) => {
       if (event.button !== 0 || !down) return
       const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y)
-      const startedOnNode = down.onNode
+      const { node, tug } = down
       down = null
       pointerOnNodeRef.current = false
-      if (!startedOnNode && moved > CLICK_MOVE_TOLERANCE_PX) return
-      onSelectRef.current(nodeAtClient(event.clientX, event.clientY))
+      if (tug) {
+        letGo(tug)
+        return
+      }
+      if (!node && moved > CLICK_MOVE_TOLERANCE_PX) return
+      if (!el.contains(event.target as Node)) return
+      onSelectRef.current(node ?? nodeAtClient(event.clientX, event.clientY))
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      if (down && !down.onNode) return
+      if (down) {
+        if (!down.node || buildStartRef.current !== null) return
+        const dx = event.clientX - down.x
+        const dy = event.clientY - down.y
+        if (!down.tug && Math.hypot(dx, dy) <= CLICK_MOVE_TOLERANCE_PX) return
+        down.tug ??= grab(down.node)
+        const zoom = fgRef.current?.zoom() ?? 1
+        const pull = rubberBand(dx, dy, STRETCH_PX)
+        stretch(down.tug, pull.x / zoom, pull.y / zoom)
+        setHover(null)
+        return
+      }
+      if (!el.contains(event.target as Node)) return
       const node = nodeAtClient(event.clientX, event.clientY)
       const rect = el.getBoundingClientRect()
       setHover(node ? { node, x: event.clientX - rect.left, y: event.clientY - rect.top } : null)
@@ -294,23 +385,25 @@ export function ThoughtGraph({
 
     const onPointerLeave = () => setHover(null)
     const onPointerCancel = () => {
+      if (down?.tug) letGo(down.tug)
       down = null
       pointerOnNodeRef.current = false
     }
 
     el.addEventListener('pointerdown', onPointerDown, true)
-    el.addEventListener('pointerup', onPointerUp)
-    el.addEventListener('pointermove', onPointerMove)
     el.addEventListener('pointerleave', onPointerLeave)
-    el.addEventListener('pointercancel', onPointerCancel)
+    // On the window, so a drag that leaves the canvas still ends.
+    window.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('pointermove', onPointerMove)
+    window.addEventListener('pointercancel', onPointerCancel)
     return () => {
       el.removeEventListener('pointerdown', onPointerDown, true)
-      el.removeEventListener('pointerup', onPointerUp)
-      el.removeEventListener('pointermove', onPointerMove)
       el.removeEventListener('pointerleave', onPointerLeave)
-      el.removeEventListener('pointercancel', onPointerCancel)
+      window.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointercancel', onPointerCancel)
     }
-  }, [nodeAtClient])
+  }, [nodeAtClient, grab, stretch, letGo])
 
   const allowPan = useCallback(
     (event: MouseEvent | TouchEvent) => {
@@ -330,32 +423,19 @@ export function ThoughtGraph({
 
   /**
    * Where a thought is drawn, written into `out`; false while it is unborn.
-   * During the build it follows its own path through the layout snapshots and
-   * flies out from the centre; otherwise it sits at its settled spot.
+   * During the build it springs out from the centre to its settled spot.
    */
   const placeInto = useCallback(
     (n: SimNode, out: Position): boolean => {
-      const t = buildTimeRef.current
-      if (!strands || t >= 1) {
-        out.x = n.x ?? 0
-        out.y = n.y ?? 0
-        return true
+      let flight = 1
+      const birth = strands && elapsedRef.current < BUILD_MS ? rankRef.current.get(n.id) : undefined
+      if (birth) {
+        const along = expansion(elapsedRef.current, birth.rank, birth.seed)
+        if (along === null) return false
+        flight = along
       }
-      const flight = arrival(t, rankRef.current.get(n.id) ?? 0)
-      if (flight === 0) return false
-      const snapshots = snapshotsRef.current
-      const i = indexRef.current.get(n.id)
-      let x = n.x ?? 0
-      let y = n.y ?? 0
-      if (snapshots && i !== undefined) {
-        const { from, mix } = stageRef.current
-        const a = snapshots[from]
-        const b = snapshots[from + 1]
-        x = a[2 * i] + (b[2 * i] - a[2 * i]) * mix
-        y = a[2 * i + 1] + (b[2 * i + 1] - a[2 * i + 1]) * mix
-      }
-      out.x = x * flight
-      out.y = y * flight
+      out.x = (n.x ?? 0) * flight
+      out.y = (n.y ?? 0) * flight
       return true
     },
     [strands],
@@ -581,12 +661,11 @@ export function ThoughtGraph({
     (ctx: CanvasRenderingContext2D, scale: number) => {
       // Build progress for this frame, read by every node and link painted in it.
       const start = buildStartRef.current
-      buildTimeRef.current = pendingBuildRef.current
+      elapsedRef.current = pendingBuildRef.current
         ? 0
         : start === null
-          ? 1
-          : Math.min(1, (performance.now() - start) / BUILD_MS)
-      stageRef.current = buildStage(buildTimeRef.current)
+          ? BUILD_MS
+          : performance.now() - start
       paintLanes(ctx, scale)
       paintLinks(ctx, scale)
     },
@@ -667,37 +746,26 @@ export function ThoughtGraph({
           onEngineStop={handleEngineStop}
           // Positions are settled or pinned before drawing, so nothing to run.
           cooldownTicks={0}
-          autoPauseRedraw={!building}
+          autoPauseRedraw={!building && !tugging}
           minZoom={0.05}
           maxZoom={12}
         />
       )}
 
       {hover && (
-        <div
-          className="node-tip"
-          ref={(el) => {
-            if (el) tipWidthRef.current = el.offsetWidth
-          }}
-          style={{
-            transform: `translate(${Math.max(0, Math.min(size.width - tipWidthRef.current, hover.x + 12))}px, ${Math.max(0, hover.y - 36)}px)`,
-          }}
-        >
-          {`${hover.node.thoughtType} #${hover.node.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
-        </div>
+        <NodeTip
+          x={hover.x}
+          y={hover.y}
+          maxWidth={size.width}
+          text={`${hover.node.thoughtType} #${hover.node.index} · ${linkCounts.get(hover.node.id) ?? 0} links`}
+        />
       )}
 
-      <div className="zoom-controls glass">
-        <button type="button" onClick={() => zoomBy(1 / 1.4)} aria-label="Zoom out" title="Zoom out">
-          <Icon name="minus" />
-        </button>
-        <button type="button" onClick={() => zoomBy(1.4)} aria-label="Zoom in" title="Zoom in">
-          <Icon name="plus" />
-        </button>
-        <button type="button" onClick={() => fitView(900)} aria-label="Fit to screen" title="Fit to screen">
-          <Icon name="fit" />
-        </button>
-      </div>
+      <ZoomControls
+        onZoomOut={() => zoomBy(1 / 1.4)}
+        onZoomIn={() => zoomBy(1.4)}
+        onFit={() => fitView(900)}
+      />
     </div>
   )
 }
