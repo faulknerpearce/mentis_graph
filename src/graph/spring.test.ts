@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { project } from './projection'
 import { rubberBand, snapBack, SNAP_MS } from './spring'
-import { buildPosition } from './strands'
+import { buildPosition, scatterInk, scatterPosition } from './strands'
 
 describe('build', () => {
   const rest = { x: 90, y: -40, z: 0 }
@@ -28,6 +28,29 @@ describe('build', () => {
       expect(Math.hypot(out.x - last.x, out.y - last.y)).toBeLessThan(4)
       last = out
     }
+  })
+})
+
+describe('flat build', () => {
+  const rest = { x: 90, y: -40, z: 0 }
+  const at = () => ({ x: 0, y: 0, z: 0 })
+
+  it('gives thoughts of the same age their own timing', () => {
+    const progress = Array.from({ length: 20 }, (_, i) =>
+      scatterPosition(null, i, rest, 0.4, 0.5, at()),
+    )
+    expect(new Set(progress).size).toBeGreaterThan(10)
+  })
+
+  it('has every thought home, and every link drawn, at the end', () => {
+    for (let i = 0; i < 200; i++) {
+      expect(scatterPosition(null, i, rest, 0.999, 0.999, at())).toBe(1)
+    }
+    expect(scatterInk(1)).toEqual({ chains: 1, cross: expect.closeTo(1) })
+  })
+
+  it('holds cross-links back until chains have joined', () => {
+    expect(scatterInk(0.5)).toEqual({ chains: expect.closeTo(0.6), cross: 0 })
   })
 })
 

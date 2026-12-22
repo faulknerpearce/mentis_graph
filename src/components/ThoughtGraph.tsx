@@ -14,8 +14,10 @@ import type { Theme } from '../hooks/useTheme'
 import { linkEnd } from '../graph/buildGraph'
 import { rubberBand, snapBack, SNAP_MS } from '../graph/spring'
 import {
-  BUILD_MS,
-  buildPosition,
+  SCATTER_LINKED,
+  SCATTER_MS,
+  scatterInk,
+  scatterPosition,
   seedPositions,
   settleStrands,
   strandRadius,
@@ -113,11 +115,11 @@ export function ThoughtGraph({
   const needsFitRef = useRef(true)
   const lastLayoutRef = useRef(layout)
   // Build animation: thoughts are hidden until the settled layout is fitted,
-  // then fly out from the centre in data order.
+  // then fly out from the centre, each on its own timing.
   const pendingBuildRef = useRef(false)
   const buildStartRef = useRef<number | null>(null)
   const buildTimerRef = useRef<number | undefined>(undefined)
-  const elapsedRef = useRef(BUILD_MS)
+  const elapsedRef = useRef(SCATTER_MS)
   const rankRef = useRef(new Map<string, number>())
   // Pictures of the layout settling, indexed by node order.
   const snapshotsRef = useRef<Float32Array[] | null>(null)
@@ -436,26 +438,25 @@ export function ThoughtGraph({
   )
 
   /**
-   * Where a thought is drawn, written into `out`; false while it is unborn.
-   * During the build it follows its own path out to its settled spot.
+   * Where a thought is drawn, written into `out`. Returns how far through its
+   * flight it is: 0 while unborn, 1 once settled.
    */
   const placeInto = useCallback(
-    (n: SimNode, out: Position): boolean => {
+    (n: SimNode, out: Position): number => {
       const rest = { x: n.x ?? 0, y: n.y ?? 0, z: 0 }
-      const t = elapsedRef.current / BUILD_MS
+      const t = elapsedRef.current / SCATTER_MS
       const i = indexRef.current.get(n.id)
       if (!strands || t >= 1 || i === undefined) {
         out.x = rest.x
         out.y = rest.y
-        return true
+        return 1
       }
       const at = { x: 0, y: 0, z: 0 }
-      if (!buildPosition(snapshotsRef.current, i, rest, t, rankRef.current.get(n.id) ?? 0, at)) {
-        return false
-      }
+      const rank = rankRef.current.get(n.id) ?? 0
+      const progress = scatterPosition(snapshotsRef.current, i, rest, t, rank, at)
       out.x = at.x
       out.y = at.y
-      return true
+      return progress
     },
     [strands],
   )
@@ -614,8 +615,10 @@ export function ThoughtGraph({
       for (const raw of graphData.links) {
         const link = raw as GraphLink
         const ends = endsOf(link)
-        // A link appears once both of its thoughts are born.
-        if (!ends || !placeInto(ends[0], placeA) || !placeInto(ends[1], placeB)) continue
+        // A link appears once both of its thoughts have nearly arrived.
+        if (!ends) continue
+        if (placeInto(ends[0], placeA) < SCATTER_LINKED) continue
+        if (placeInto(ends[1], placeB) < SCATTER_LINKED) continue
         if (tug && (ends[0].id === tug.id || ends[1].id === tug.id)) pulled.push(link)
         else if (touchesActive(link)) selected.push(link)
         else if (link.category === 'sequence') sequence.push(link)
@@ -648,16 +651,17 @@ export function ThoughtGraph({
       }
 
       const dimRest = selectedId != null
+      const ink = scatterInk(elapsedRef.current / SCATTER_MS)
       strokeBatch(
         other,
         LINK_WIDTH,
-        withAlpha(palette.label, dimRest ? 0.07 : 0.145),
+        withAlpha(palette.label, (dimRest ? 0.07 : 0.145) * ink.cross),
         0.066,
       )
       strokeBatch(
         sequence,
         0.75,
-        withAlpha(palette.label, dimRest ? 0.1 : 0.45),
+        withAlpha(palette.label, (dimRest ? 0.1 : 0.45) * ink.chains),
         0.018,
       )
 
@@ -713,7 +717,7 @@ export function ThoughtGraph({
       elapsedRef.current = pendingBuildRef.current
         ? 0
         : start === null
-          ? BUILD_MS
+          ? SCATTER_MS
           : performance.now() - start
       paintLanes(ctx, scale)
       paintLinks(ctx, scale)
@@ -738,7 +742,7 @@ export function ThoughtGraph({
     buildTimerRef.current = window.setTimeout(() => {
       buildStartRef.current = null
       setBuilding(false)
-    }, BUILD_MS + 50)
+    }, SCATTER_MS + 50)
   }, [])
 
   useEffect(() => () => window.clearTimeout(buildTimerRef.current), [])
