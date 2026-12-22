@@ -23,6 +23,8 @@ interface SpaceGraphProps {
   theme: Theme
   resetKey: number
   focus: FocusRequest | null
+  /** Whether the graph turns on its own. */
+  turning: boolean
   onSelect: (node: GraphNode | null) => void
 }
 
@@ -37,8 +39,8 @@ interface Body {
   view: Projected & { radius: number; born: boolean }
 }
 
-/** Radians per millisecond of the idle turn: one revolution in 48 s. */
-const TURN_RATE = (2 * Math.PI) / 48000
+/** Radians per millisecond of the idle turn: one revolution in three minutes. */
+const TURN_RATE = (2 * Math.PI) / 180000
 /** Radians turned per pixel dragged. */
 const DRAG_TURN = 0.006
 const START_PITCH = 0.28
@@ -59,6 +61,7 @@ export function SpaceGraph({
   theme,
   resetKey,
   focus,
+  turning,
   onSelect,
 }: SpaceGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -125,8 +128,8 @@ export function SpaceGraph({
   }, [data, linkCounts, resetKey])
 
   // Read by the frame loop, which outlives any one render.
-  const sceneRef = useRef({ bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size })
-  sceneRef.current = { bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size }
+  const sceneRef = useRef({ bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size, turning })
+  sceneRef.current = { bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size, turning }
 
   useEffect(() => {
     const el = containerRef.current
@@ -153,14 +156,15 @@ export function SpaceGraph({
       frame = requestAnimationFrame(draw)
       const delta = Math.min(50, now - last)
       last = now
-      const { bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size } =
-        sceneRef.current
+      const {
+        bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size, turning,
+      } = sceneRef.current
       const { width, height } = size
       if (!width || !height) return
       const palette = CANVAS[theme]
       const camera = cameraRef.current
       // The graph holds still while a thought is being read.
-      if (!still && !activeId) camera.yaw += delta * TURN_RATE
+      if (turning && !still && !activeId) camera.yaw += delta * TURN_RATE
       camera.distance = radiusRef.current * 4
 
       const ratio = window.devicePixelRatio || 1
@@ -312,7 +316,7 @@ export function SpaceGraph({
         if (down.turning) {
           const camera = cameraRef.current
           camera.yaw += (x - down.lastX) * DRAG_TURN
-          camera.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, camera.pitch + (y - down.lastY) * DRAG_TURN))
+          camera.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, camera.pitch - (y - down.lastY) * DRAG_TURN))
           setHover(null)
         }
         down.lastX = x

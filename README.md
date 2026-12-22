@@ -11,7 +11,7 @@ Mentis Graph connects to a local MentisDB daemon over REST and renders every loa
 ### Three views
 
 - **Strands** (default): one force-directed graph of every thought. Append-order strands, references and relations pull thoughts together, so chains form long threads that knot where they reference each other. Session links are off by default in this view.
-- **3D**: the same graph settled as a ball that turns on its vertical axis, drawn flat with no shading. Drag to turn it, scroll to zoom.
+- **3D**: the same graph settled as a ball that turns on its vertical axis, drawn flat with no shading. Drag to turn it, scroll to zoom, and use the pause button in the top bar to stop or start the turn.
 - **Timeline**: time runs left to right with one horizontal lane per chain, largest on top. Each day's thoughts form a vertical stack in the order they were written; very busy days wrap into a second column. Reference links are off by default here.
 
 ### Connections

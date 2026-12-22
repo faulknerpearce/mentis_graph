@@ -17,6 +17,9 @@ interface TopBarProps {
   loading: boolean
   onReload: () => void
   onResetLayout: () => void
+  /** Whether the 3D view turns on its own. */
+  turning: boolean
+  onToggleTurning: () => void
   panelOpen: boolean
   onTogglePanel: () => void
 }
@@ -42,6 +45,8 @@ export function TopBar({
   loading,
   onReload,
   onResetLayout,
+  turning,
+  onToggleTurning,
   panelOpen,
   onTogglePanel,
 }: TopBarProps) {
@@ -153,6 +158,18 @@ export function TopBar({
           <Icon name="sliders" /> Chains & filters
         </button>
         <button type="button" className="text-btn" onClick={onResetLayout}>Replay</button>
+        {layout === 'space' && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onToggleTurning}
+            aria-pressed={turning}
+            title={turning ? 'Stop rotation' : 'Start rotation'}
+            aria-label="Rotation"
+          >
+            <Icon name={turning ? 'pause' : 'play'} />
+          </button>
+        )}
         <button
           type="button"
           className={`icon-btn${loading ? ' is-spinning' : ''}`}

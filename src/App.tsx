@@ -56,6 +56,7 @@ export default function App() {
   const [types, setTypes] = useState<Set<string> | null>(null)
   const [chains, setChains] = useState<Set<string> | null>(null)
   const [layout, setLayout] = useState<LayoutMode>('network')
+  const [turning, setTurning] = useState(true)
   const [edges, setEdges] = useState<EdgeToggles>({
     ...ALL_EDGES,
     sequence: LAYOUT_DEFAULTS.network.sequence,
@@ -320,6 +321,7 @@ export default function App() {
             theme={theme}
             resetKey={layoutResetKey}
             focus={focus}
+            turning={turning}
             onSelect={(node) => setSelectedId(node?.id ?? null)}
           />
         ) : (
@@ -349,6 +351,8 @@ export default function App() {
         onToggleTheme={toggleTheme}
         loading={loading}
         onReload={() => void loadThoughts(chainKeys)}
+        turning={turning}
+        onToggleTurning={() => setTurning((on) => !on)}
         onResetLayout={() => setLayoutResetKey((key) => key + 1)}
         panelOpen={panelOpen && !inspecting}
         onTogglePanel={() => {
