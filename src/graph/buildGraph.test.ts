@@ -6,7 +6,6 @@ import {
   searchNodes,
   thoughtTitle,
 } from './buildGraph'
-import { buildTopicIndex, normalizeTopic, thoughtTopics, withTopics } from './topics'
 import { toggleFacet } from '../lib/facets'
 import type { GraphFilters, GraphLink, Thought } from '../types'
 
@@ -229,39 +228,6 @@ describe('versions, mentions and sessions', () => {
     expect(session.get('d')).not.toBe(session.get('a'))
     const strands = filterGraph(graph, SHOW_ALL).links.filter((l) => l.category === 'session')
     expect(strands.map((l) => `${l.source}->${l.target}`)).toEqual(['a->b'])
-  })
-})
-
-describe('topics', () => {
-  it('normalises tags and drops dates, stamps and generic labels', () => {
-    expect(normalizeTopic('Lit Protocol')).toBe('lit-protocol')
-    expect(normalizeTopic('aseryx_zk_server')).toBe('zk-server')
-    expect(normalizeTopic('2026-09-08')).toBeNull()
-    expect(normalizeTopic('july-2026')).toBeNull()
-    expect(normalizeTopic('verified:2026-11-07')).toBeNull()
-    expect(normalizeTopic('checkpoint')).toBeNull()
-  })
-
-  it("skips the thought's own chain name", () => {
-    expect(thoughtTopics(['zk-server', 'custody'], [], 'aseryx-zk-server')).toEqual(['custody'])
-  })
-
-  it('attaches thoughts to their most specific topics and builds hubs', () => {
-    const many = Array.from({ length: 6 }, (_, i) =>
-      thought({ id: `t${i}`, index: i, tags: i < 3 ? ['escrow', 'custody'] : ['custody'] }),
-    )
-    const graph = buildGraph(many)
-    const index = buildTopicIndex(graph.nodes, { minCount: 2, maxShare: 1, perThought: 1 })
-    expect(index.byThought.get('t0')).toEqual(['escrow'])
-    expect(index.byThought.get('t5')).toEqual(['custody'])
-
-    const map = withTopics(graph, index)
-    const hubs = map.nodes.filter((n) => n.kind === 'topic')
-    expect(hubs.map((h) => [h.title, h.kind === 'topic' && h.count])).toEqual([
-      ['escrow', 3],
-      ['custody', 3],
-    ])
-    expect(map.links.filter((l) => l.category === 'topic')).toHaveLength(6)
   })
 })
 

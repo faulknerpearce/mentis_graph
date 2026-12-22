@@ -25,7 +25,6 @@ const MAX_RESULTS = 8
 
 const LAYOUT_LABELS: Record<LayoutMode, string> = {
   network: 'Strands',
-  topics: 'Topics',
   timeline: 'Timeline',
 }
 
@@ -135,7 +134,7 @@ export function TopBar({
       </div>
 
       <nav className="views glass" role="radiogroup" aria-label="Organise by">
-        {(['network', 'topics', 'timeline'] as const).map((l) => (
+        {(['network', 'timeline'] as const).map((l) => (
           <button
             key={l}
             type="button"
