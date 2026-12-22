@@ -98,7 +98,7 @@ export function SpaceGraph({
     const links: GraphLink[] = data.links.map((l) => ({ ...l }))
     settleStrands(nodes, links, linkCounts, { warm, dimensions: 3 })
 
-    const ages = [...nodes].sort((a, b) => a.time - b.time || a.index - b.index)
+    const ages = [...nodes].sort((a, b) => a.time - b.time || a.thought.index - b.thought.index)
     const age = new Map(ages.map((n, i) => [n.id, i]))
     const bodies: Body[] = nodes.map((node) => ({
       node,
@@ -348,7 +348,7 @@ export function SpaceGraph({
           x={hover.x}
           y={hover.y}
           maxWidth={size.width}
-          text={`${hovered.thoughtType} #${hovered.index} · ${linkCounts.get(hovered.id) ?? 0} links`}
+          text={`${hovered.thoughtType} #${hovered.thought.index} · ${linkCounts.get(hovered.id) ?? 0} links`}
         />
       )}
       <ZoomControls
