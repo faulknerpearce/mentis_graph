@@ -12,8 +12,14 @@ import ForceGraph2D, {
 } from 'react-force-graph-2d'
 import type { Theme } from '../hooks/useTheme'
 import { linkEnd } from '../graph/buildGraph'
-import { BUILD_MS, expansion, rubberBand, snapBack, SNAP_MS } from '../graph/spring'
-import { seedPositions, settleStrands, strandRadius } from '../graph/strands'
+import { rubberBand, snapBack, SNAP_MS } from '../graph/spring'
+import {
+  BUILD_MS,
+  buildPosition,
+  seedPositions,
+  settleStrands,
+  strandRadius,
+} from '../graph/strands'
 import { TIMELINE_NODE_SIZE, type TimelineLayout } from '../graph/timeline'
 import { CANVAS, withAlpha } from '../theme/palette'
 import type { GraphData, GraphLink, GraphNode, LayoutMode } from '../types'
@@ -101,12 +107,15 @@ export function ThoughtGraph({
   const needsFitRef = useRef(true)
   const lastLayoutRef = useRef(layout)
   // Build animation: thoughts are hidden until the settled layout is fitted,
-  // then spring out from the centre in data order.
+  // then fly out from the centre in data order.
   const pendingBuildRef = useRef(false)
   const buildStartRef = useRef<number | null>(null)
   const buildTimerRef = useRef<number | undefined>(undefined)
   const elapsedRef = useRef(BUILD_MS)
-  const rankRef = useRef(new Map<string, { rank: number; seed: number }>())
+  const rankRef = useRef(new Map<string, number>())
+  // Pictures of the layout settling, indexed by node order.
+  const snapshotsRef = useRef<Float32Array[] | null>(null)
+  const indexRef = useRef(new Map<string, number>())
   const tugRef = useRef<Tug | null>(null)
   const snapFrameRef = useRef(0)
   const onSelectRef = useRef(onSelect)
@@ -207,11 +216,10 @@ export function ThoughtGraph({
     // Thoughts are born oldest first across every chain, as the HTML's ids are
     // chronological, so chains grow together rather than one after another.
     const byAge = [...nodes].sort((a, b) => a.time - b.time || a.thought.index - b.thought.index)
-    rankRef.current = new Map(
-      byAge.map((n, i) => [n.id, { rank: i / byAge.length, seed: i }]),
-    )
+    rankRef.current = new Map(byAge.map((n, i) => [n.id, i / byAge.length]))
+    indexRef.current = new Map(nodes.map((n, i) => [n.id, i]))
     const links = data.links.map((l) => ({ ...l }))
-    if (strands) settleStrands(nodes, links, linkCounts, { warm })
+    snapshotsRef.current = strands ? settleStrands(nodes, links, linkCounts, { warm }) : null
     return { nodes, links }
   }, [data, layout, linkCounts, resetKey, strands, timeline, restoreTug])
 
@@ -423,19 +431,24 @@ export function ThoughtGraph({
 
   /**
    * Where a thought is drawn, written into `out`; false while it is unborn.
-   * During the build it springs out from the centre to its settled spot.
+   * During the build it follows its own path out to its settled spot.
    */
   const placeInto = useCallback(
     (n: SimNode, out: Position): boolean => {
-      let flight = 1
-      const birth = strands && elapsedRef.current < BUILD_MS ? rankRef.current.get(n.id) : undefined
-      if (birth) {
-        const along = expansion(elapsedRef.current, birth.rank, birth.seed)
-        if (along === null) return false
-        flight = along
+      const rest = { x: n.x ?? 0, y: n.y ?? 0, z: 0 }
+      const t = elapsedRef.current / BUILD_MS
+      const i = indexRef.current.get(n.id)
+      if (!strands || t >= 1 || i === undefined) {
+        out.x = rest.x
+        out.y = rest.y
+        return true
       }
-      out.x = (n.x ?? 0) * flight
-      out.y = (n.y ?? 0) * flight
+      const at = { x: 0, y: 0, z: 0 }
+      if (!buildPosition(snapshotsRef.current, i, rest, t, rankRef.current.get(n.id) ?? 0, at)) {
+        return false
+      }
+      out.x = at.x
+      out.y = at.y
       return true
     },
     [strands],

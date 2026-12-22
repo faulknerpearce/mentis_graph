@@ -4,14 +4,6 @@ export interface Spring {
   damping: number
 }
 
-/** Longest wait before a thought sets off, so births ripple oldest first. */
-const BIRTH_SPREAD_MS = 2000
-/** Time the slowest thought needs to come to rest once it has set off. */
-const SETTLE_MS = 1600
-export const BUILD_MS = BIRTH_SPREAD_MS + SETTLE_MS
-
-/** The flight out: a small overshoot, then rest. */
-const FLIGHT: Spring = { frequency: 6, damping: 0.68 }
 /** A dragged thought snapping home: quick, with a few visible wobbles. */
 const SNAP: Spring = { frequency: 19, damping: 0.24 }
 export const SNAP_MS = 1100
@@ -26,21 +18,6 @@ export function springResidual(seconds: number, { frequency, damping }: Spring):
     Math.exp(-damping * frequency * seconds) *
     (Math.cos(damped * seconds) + ((damping * frequency) / damped) * Math.sin(damped * seconds))
   )
-}
-
-/**
- * How far along its way out from the centre a thought is, `elapsed` ms into
- * the build: null before it is born, then 0 springing to 1. `rank` is its
- * position in data order as a fraction, and `seed` varies its stiffness so
- * neighbours move independently.
- */
-export function expansion(elapsed: number, rank: number, seed: number): number | null {
-  if (elapsed >= BUILD_MS) return 1
-  const vary = (seed * 0.618034) % 1
-  const local = elapsed - rank * BIRTH_SPREAD_MS - vary * 120
-  if (local <= 0) return null
-  const frequency = FLIGHT.frequency * (0.9 + 0.3 * vary)
-  return 1 - springResidual(local / 1000, { frequency, damping: FLIGHT.damping })
 }
 
 /** Share of a drag's displacement left `elapsed` ms after release. */

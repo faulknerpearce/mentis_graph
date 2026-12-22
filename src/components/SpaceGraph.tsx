@@ -2,8 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Theme } from '../hooks/useTheme'
 import { linkEnd } from '../graph/buildGraph'
 import { project, type Camera, type Projected } from '../graph/projection'
-import { BUILD_MS, expansion } from '../graph/spring'
-import { seedPositions, settleStrands, strandRadius, type Point } from '../graph/strands'
+import {
+  BUILD_MS,
+  buildPosition,
+  seedPositions,
+  settleStrands,
+  strandRadius,
+  type Point,
+} from '../graph/strands'
 import { CANVAS, mixColor, withAlpha } from '../theme/palette'
 import type { GraphData, GraphLink, GraphNode } from '../types'
 import { NodeTip, ZoomControls } from './GraphChrome'
@@ -25,7 +31,8 @@ type SpaceNode = GraphNode & Point
 interface Body {
   node: SpaceNode
   rank: number
-  seed: number
+  /** Index into the build's snapshots. */
+  order: number
   /** Where it was drawn last frame, in screen pixels. */
   view: Projected & { radius: number; born: boolean }
 }
@@ -63,7 +70,8 @@ export function SpaceGraph({
   const radiusRef = useRef(1)
   const posRef = useRef(new Map<string, Point>())
   const lastResetKeyRef = useRef(resetKey)
-  const buildStartRef = useRef(0)
+  /** When the build's first frame was drawn; null until then. */
+  const buildStartRef = useRef<number | null>(null)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
 
@@ -82,13 +90,14 @@ export function SpaceGraph({
     return counts
   }, [data.links])
 
-  const { bodies, byId, links } = useMemo(() => {
+  const { bodies, byId, links, snapshots } = useMemo(() => {
     if (lastResetKeyRef.current !== resetKey) {
       posRef.current.clear()
       lastResetKeyRef.current = resetKey
     }
     const warm = posRef.current.size > 0
-    if (!warm && data.nodes.length > 0) buildStartRef.current = performance.now()
+    // The clock starts on the first frame, so settling never eats into the build.
+    if (!warm) buildStartRef.current = null
     const seeds = seedPositions(data.nodes.length, 3)
     const nodes: SpaceNode[] = data.nodes.map((n, i) => ({
       ...n,
@@ -96,14 +105,14 @@ export function SpaceGraph({
       size: strandRadius(linkCounts.get(n.id) ?? 0, n.thought.importance),
     }))
     const links: GraphLink[] = data.links.map((l) => ({ ...l }))
-    settleStrands(nodes, links, linkCounts, { warm, dimensions: 3 })
+    const snapshots = settleStrands(nodes, links, linkCounts, { warm, dimensions: 3 })
 
     const ages = [...nodes].sort((a, b) => a.time - b.time || a.thought.index - b.thought.index)
     const age = new Map(ages.map((n, i) => [n.id, i]))
-    const bodies: Body[] = nodes.map((node) => ({
+    const bodies: Body[] = nodes.map((node, order) => ({
       node,
       rank: age.get(node.id)! / nodes.length,
-      seed: age.get(node.id)!,
+      order,
       view: { x: 0, y: 0, depth: 0, scale: 1, radius: 0, born: false },
     }))
     let radius = 1
@@ -112,12 +121,12 @@ export function SpaceGraph({
       radius = Math.max(radius, Math.hypot(x, y, z))
     }
     radiusRef.current = radius
-    return { bodies, byId: new Map(bodies.map((b) => [b.node.id, b])), links }
+    return { bodies, byId: new Map(bodies.map((b) => [b.node.id, b])), links, snapshots }
   }, [data, linkCounts, resetKey])
 
   // Read by the frame loop, which outlives any one render.
-  const sceneRef = useRef({ bodies, byId, links, selectedId, activeId, highlight, theme, size })
-  sceneRef.current = { bodies, byId, links, selectedId, activeId, highlight, theme, size }
+  const sceneRef = useRef({ bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size })
+  sceneRef.current = { bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size }
 
   useEffect(() => {
     const el = containerRef.current
@@ -144,7 +153,8 @@ export function SpaceGraph({
       frame = requestAnimationFrame(draw)
       const delta = Math.min(50, now - last)
       last = now
-      const { bodies, byId, links, selectedId, activeId, highlight, theme, size } = sceneRef.current
+      const { bodies, byId, links, snapshots, selectedId, activeId, highlight, theme, size } =
+        sceneRef.current
       const { width, height } = size
       if (!width || !height) return
       const palette = CANVAS[theme]
@@ -164,18 +174,24 @@ export function SpaceGraph({
       ctx.fillStyle = palette.background
       ctx.fillRect(0, 0, width, height)
 
-      const fit = (0.46 * Math.min(width, height)) / radiusRef.current
+      const fit = (0.48 * Math.min(width, height)) / radiusRef.current
       const unit = fit * zoomRef.current
       const centreX = width / 2 + panRef.current.x
       const centreY = height / 2 + panRef.current.y
-      const elapsed = still ? BUILD_MS : now - buildStartRef.current
+      if (bodies.length > 0) buildStartRef.current ??= now
+      const t = still ? 1 : Math.min(1, (now - (buildStartRef.current ?? now)) / BUILD_MS)
+      const at = { x: 0, y: 0, z: 0 }
 
       for (const body of bodies) {
         const { node, view } = body
-        const flight = expansion(elapsed, body.rank, body.seed)
-        view.born = flight !== null
-        if (flight === null) continue
-        project(node.x * flight, node.y * flight, node.z * flight, camera, view)
+        if (t >= 1) {
+          view.born = true
+          project(node.x, node.y, node.z, camera, view)
+        } else {
+          view.born = buildPosition(snapshots, body.order, node, t, body.rank, at)
+          if (!view.born) continue
+          project(at.x, at.y, at.z, camera, view)
+        }
         view.x = centreX + view.x * unit
         view.y = centreY + view.y * unit
         view.radius = Math.max(1.6, node.size * view.scale * unit)
@@ -253,7 +269,7 @@ export function SpaceGraph({
     camera.yaw = Math.atan2(x, z)
     zoomRef.current = Math.max(zoomRef.current, 2)
     const { size } = sceneRef.current
-    const unit = ((0.46 * Math.min(size.width, size.height)) / radiusRef.current) * zoomRef.current
+    const unit = ((0.48 * Math.min(size.width, size.height)) / radiusRef.current) * zoomRef.current
     const view = project(x, y, z, camera, { x: 0, y: 0, depth: 0, scale: 1 })
     panRef.current = { x: -view.x * unit, y: -view.y * unit }
   }, [focus])

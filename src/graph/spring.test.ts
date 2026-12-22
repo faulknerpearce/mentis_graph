@@ -1,26 +1,33 @@
 import { describe, expect, it } from 'vitest'
 import { project } from './projection'
-import { BUILD_MS, expansion, rubberBand, snapBack, SNAP_MS } from './spring'
+import { rubberBand, snapBack, SNAP_MS } from './spring'
+import { buildPosition } from './strands'
 
-describe('expansion', () => {
+describe('build', () => {
+  const rest = { x: 90, y: -40, z: 0 }
+  const at = () => ({ x: 0, y: 0, z: 0 })
+  const snapshots = Array.from({ length: 9 }, (_, i) =>
+    Float32Array.from([10 * i + 10, -5 * i, 0]),
+  )
+
   it('holds a thought unborn until its turn', () => {
-    expect(expansion(100, 0.9, 1)).toBeNull()
+    expect(buildPosition(snapshots, 0, rest, 0.1, 0.9, at())).toBe(false)
   })
 
-  it('has every thought at rest when the build ends', () => {
-    for (const rank of [0, 0.5, 0.999]) {
-      for (let seed = 0; seed < 50; seed++) {
-        expect(expansion(BUILD_MS - 1, rank, seed)).toBeCloseTo(1, 1)
-      }
+  it('ends on the settled picture', () => {
+    const out = at()
+    buildPosition(snapshots, 0, rest, 1, 0.999, out)
+    expect(out).toEqual({ x: 90, y: -40, z: 0 })
+  })
+
+  it('moves without jumps between pictures', () => {
+    let last = at()
+    for (let t = 0.005; t <= 1; t += 0.005) {
+      const out = at()
+      buildPosition(snapshots, 0, rest, t, 0, out)
+      expect(Math.hypot(out.x - last.x, out.y - last.y)).toBeLessThan(4)
+      last = out
     }
-    expect(expansion(BUILD_MS, 0.999, 3)).toBe(1)
-  })
-
-  it('overshoots only slightly on the way', () => {
-    let peak = 0
-    for (let t = 0; t < BUILD_MS; t += 10) peak = Math.max(peak, expansion(t, 0, 0) ?? 0)
-    expect(peak).toBeGreaterThan(1)
-    expect(peak).toBeLessThan(1.1)
   })
 })
 
