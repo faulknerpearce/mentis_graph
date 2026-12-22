@@ -52,6 +52,9 @@ type Position = { x: number; y: number }
 type Hover = { node: GraphNode; x: number; y: number }
 /** A grabbed thought and the neighbours it tows, each with its resting spot. */
 interface Tug {
+  id: string
+  /** The thoughts linked to the grabbed one. */
+  linked: Set<string>
   parts: { node: SimNode; home: Position; share: number }[]
   offset: Position
 }
@@ -63,6 +66,9 @@ const HIT_PADDING_PX = 12
 /** Screen-space stroke widths, matching the Mentis-Colours prototype. */
 const LINK_WIDTH = 0.85
 const SELECTED_LINK_WIDTH = 1
+/** A dragged thought's links, and how far they bow against the pull. */
+const PULLED_LINK_WIDTH = 1.2
+const PULLED_BEND = 0.6
 /** Zoom level above which thought labels are drawn. */
 const LABEL_ZOOM = 8
 /** Furthest a dragged thought stretches from home, in screen pixels. */
@@ -313,7 +319,7 @@ export function ThoughtGraph({
           home: { x: n.x ?? 0, y: n.y ?? 0 },
           share: n.id === node.id ? 1 : TOW_SHARE,
         }))
-      const tug = { parts, offset: { x: 0, y: 0 } }
+      const tug = { id: node.id, linked: towed, parts, offset: { x: 0, y: 0 } }
       tugRef.current = tug
       setTugging(true)
       return tug
@@ -467,8 +473,12 @@ export function ThoughtGraph({
       const { x, y } = nodePlace
 
       const selected = n.id === selectedId
+      const tug = tugRef.current
       const dimmed = isDimmed(n.id)
-      const neighbor = hoveredId
+      // While a thought is dragged, every thought linked to it is ringed.
+      const neighbor = tug
+        ? tug.linked.has(n.id)
+        : hoveredId
         ? hoverNeighbors.has(n.id) && hoverNeighbors.size < 10
         : Boolean(selectedId) &&
           Boolean(highlight?.has(n.id)) &&
@@ -477,7 +487,7 @@ export function ThoughtGraph({
 
       // Mentis-Colours.html orb: flat fill only. No version rings, no contested halo.
       const retired = n.status === 'retired'
-      const active = n.id === activeId
+      const active = n.id === (tug?.id ?? activeId)
       const radius = n.size + (active ? 1 : 0)
       const alpha = dimmed ? palette.dimOpacity * (retired ? 0.6 : 1) : retired ? 0.6 : 1
 
@@ -597,6 +607,8 @@ export function ThoughtGraph({
     (ctx: CanvasRenderingContext2D, scale: number) => {
       if (!strands) return
       const selected: GraphLink[] = []
+      const pulled: GraphLink[] = []
+      const tug = tugRef.current
       const sequence: GraphLink[] = []
       const other: GraphLink[] = []
       for (const raw of graphData.links) {
@@ -604,7 +616,8 @@ export function ThoughtGraph({
         const ends = endsOf(link)
         // A link appears once both of its thoughts are born.
         if (!ends || !placeInto(ends[0], placeA) || !placeInto(ends[1], placeB)) continue
-        if (touchesActive(link)) selected.push(link)
+        if (tug && (ends[0].id === tug.id || ends[1].id === tug.id)) pulled.push(link)
+        else if (touchesActive(link)) selected.push(link)
         else if (link.category === 'sequence') sequence.push(link)
         else other.push(link)
       }
@@ -647,6 +660,29 @@ export function ThoughtGraph({
         withAlpha(palette.label, dimRest ? 0.1 : 0.45),
         0.018,
       )
+
+      // A dragged thought's links trail behind the pull, so they bow and
+      // wobble with it.
+      if (tug) {
+        ctx.lineCap = 'round'
+        ctx.lineWidth = PULLED_LINK_WIDTH / scale
+        for (const link of pulled) {
+          const [a, b] = endsOf(link)!
+          const far = a.id === tug.id ? b : a
+          placeInto(a, placeA)
+          placeInto(b, placeB)
+          ctx.beginPath()
+          ctx.moveTo(placeA.x, placeA.y)
+          ctx.quadraticCurveTo(
+            (placeA.x + placeB.x) / 2 - tug.offset.x * PULLED_BEND,
+            (placeA.y + placeB.y) / 2 - tug.offset.y * PULLED_BEND,
+            placeB.x,
+            placeB.y,
+          )
+          ctx.strokeStyle = withAlpha(far.color, 0.5)
+          ctx.stroke()
+        }
+      }
 
       if (selected.length) {
         ctx.lineCap = 'round'
