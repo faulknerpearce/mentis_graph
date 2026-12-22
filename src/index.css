@@ -1315,7 +1315,7 @@ summary:focus-visible {
   .network-summary { max-width: 43%; }
   .network-summary h1 { font-size: 16px; }
   .stats { font-size: 10px; }
-  .actions { display: grid; grid-template-columns: auto auto auto; gap: 0; }
+  .actions { display: grid; grid-template-columns: repeat(4, auto); gap: 0; }
   .actions .text-btn:first-child { grid-column: 1 / -1; }
   .bottombar { right: var(--inset); bottom: 12px; }
   .legend { flex: 1; }
